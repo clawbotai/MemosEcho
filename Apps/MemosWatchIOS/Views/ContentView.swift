@@ -1,0 +1,19 @@
+import SwiftUI
+
+struct ContentView: View {
+    @EnvironmentObject private var phone: PhoneConnectivityManager
+    @StateObject private var player = PhoneAudioPlayer()
+    @StateObject private var recorder = PhoneAudioRecorder()
+
+    var body: some View {
+        NavigationStack { HomeView() }
+            .environmentObject(player).environmentObject(recorder)
+            .foregroundStyle(IOSTheme.ink).buttonStyle(.plain)
+            .preferredColorScheme(.light)
+            .alert("操作失败", isPresented: Binding(get: {
+                phone.failure != nil || player.failure != nil
+            }, set: { if !$0 { phone.failure = nil; player.failure = nil } })) {
+                Button("好") {}
+            } message: { Text(phone.failure ?? player.failure ?? "") }
+    }
+}

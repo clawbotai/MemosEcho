@@ -1,0 +1,6 @@
+// Copy this file to Config/Local.xcconfig (gitignored) for personal device builds.
+// Note: Keep "https:/$()/" because "//" starts a comment in .xcconfig files.
+
+MEMOSWATCH_BUNDLE_PREFIX = com.yourname.memoswatch
+MEMOSWATCH_DEVELOPMENT_TEAM = YOUR_APPLE_TEAM_ID
+MEMOSWATCH_DEFAULT_SERVER_URL = https:/$()/memos.example.com

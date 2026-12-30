@@ -1,0 +1,627 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+		BB46FAA54206ABCCC287A42B = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "Config/Base.xcconfig";
+			lastKnownFileType = "text.xcconfig";
+		};
+		59DE121DB1B8145E4C974543 = {
+			isa = "XCLocalSwiftPackageReference";
+			relativePath = "Packages/MemosWatchCore";
+		};
+		91F5DA5C22DA3F3F7A99CC08 = {
+			isa = "PBXFileReference";
+			path = "MemosWatchWidgets.appex";
+			sourceTree = "BUILT_PRODUCTS_DIR";
+			explicitFileType = "wrapper.app-extension";
+			includeInIndex = 0;
+		};
+		0E28DA6C366E060637A89061 = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "MemosWatchWidgets.swift";
+			lastKnownFileType = "sourcecode.swift";
+		};
+		FC346FF85264BE72A707C911 = {
+			isa = "PBXBuildFile";
+			fileRef = 0E28DA6C366E060637A89061;
+		};
+		A5C8AEE1B7A0510ABFE48685 = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "Info.plist";
+			lastKnownFileType = "text.plist.xml";
+		};
+		A1341F2C8C6B989810F2EC1E = {
+			isa = "PBXGroup";
+			children = (0E28DA6C366E060637A89061, A5C8AEE1B7A0510ABFE48685);
+			path = "Apps/MemosWatchWidgets";
+			sourceTree = "<group>";
+		};
+		F36B6C3F866FE758DD8F4BF9 = {
+			isa = "PBXSourcesBuildPhase";
+			buildActionMask = 2147483647;
+			files = (FC346FF85264BE72A707C911);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4668C21C6B9D628B2DBC25DD = {
+			isa = "PBXFrameworksBuildPhase";
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4AF00096CE91A149A0AD5D18 = {
+			isa = "PBXResourcesBuildPhase";
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8318D7F7BC1FE0052EFB37AD = {
+			isa = "XCBuildConfiguration";
+			name = "Debug";
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MEMOSWATCH_BUNDLE_PREFIX).watchkitapp.widgets";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				INFOPLIST_FILE = "Apps/MemosWatchWidgets/Info.plist";
+				CODE_SIGN_STYLE = "Automatic";
+				DEVELOPMENT_TEAM = "$(MEMOSWATCH_DEVELOPMENT_TEAM)";
+				TARGETED_DEVICE_FAMILY = "4";
+				SDKROOT = "watchos";
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SKIP_INSTALL = "YES";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", "@executable_path/../../../../Frameworks");
+				WATCHOS_DEPLOYMENT_TARGET = "10.0";
+				APPLICATION_EXTENSION_API_ONLY = "YES";
+			};
+		};
+		651262977C1450EBB2369B3C = {
+			isa = "XCBuildConfiguration";
+			name = "Release";
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MEMOSWATCH_BUNDLE_PREFIX).watchkitapp.widgets";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				INFOPLIST_FILE = "Apps/MemosWatchWidgets/Info.plist";
+				CODE_SIGN_STYLE = "Automatic";
+				DEVELOPMENT_TEAM = "$(MEMOSWATCH_DEVELOPMENT_TEAM)";
+				TARGETED_DEVICE_FAMILY = "4";
+				SDKROOT = "watchos";
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SKIP_INSTALL = "YES";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", "@executable_path/../../../../Frameworks");
+				WATCHOS_DEPLOYMENT_TARGET = "10.0";
+				APPLICATION_EXTENSION_API_ONLY = "YES";
+			};
+		};
+		2ABAA3FF4CAEEEE272C5CCDF = {
+			isa = "XCConfigurationList";
+			buildConfigurations = (8318D7F7BC1FE0052EFB37AD, 651262977C1450EBB2369B3C);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+		62F583D7A10F97A5AEFC6A1A = {
+			isa = "PBXNativeTarget";
+			name = "MemosWatchWidgets";
+			productName = "MemosWatchWidgets";
+			productReference = 91F5DA5C22DA3F3F7A99CC08;
+			productType = "com.apple.product-type.app-extension";
+			buildConfigurationList = 2ABAA3FF4CAEEEE272C5CCDF;
+			buildPhases = (F36B6C3F866FE758DD8F4BF9, 4668C21C6B9D628B2DBC25DD, 4AF00096CE91A149A0AD5D18);
+			buildRules = ();
+			dependencies = ();
+			packageProductDependencies = ();
+		};
+		CEB63A888EA8049865BDED1A = {
+			isa = "PBXFileReference";
+			path = "MemosWatchApp.app";
+			sourceTree = "BUILT_PRODUCTS_DIR";
+			explicitFileType = "wrapper.application";
+			includeInIndex = 0;
+		};
+		1E0C3EB814CF0CEAC1AC74D5 = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "Audio/WatchAudioRecorder.swift";
+			lastKnownFileType = "sourcecode.swift";
+		};
+		D9E167D3EEF13102EBDB30D3 = {
+			isa = "PBXBuildFile";
+			fileRef = 1E0C3EB814CF0CEAC1AC74D5;
+		};
+		AE2AA63C0E360D5A01192592 = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "Connectivity/WatchConnectivityManager.swift";
+			lastKnownFileType = "sourcecode.swift";
+		};
+		E3E3B7B3660456211DA5C6E4 = {
+			isa = "PBXBuildFile";
+			fileRef = AE2AA63C0E360D5A01192592;
+		};
+		E2A7D0F863AB15C3D86C89ED = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "MemosWatchApp.swift";
+			lastKnownFileType = "sourcecode.swift";
+		};
+		825F7D55DD4FE2647E864B7E = {
+			isa = "PBXBuildFile";
+			fileRef = E2A7D0F863AB15C3D86C89ED;
+		};
+		8BD649136436BE11A54DBB3D = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "Views/RecorderView.swift";
+			lastKnownFileType = "sourcecode.swift";
+		};
+		C94B1ECC289513D67D21E089 = {
+			isa = "PBXBuildFile";
+			fileRef = 8BD649136436BE11A54DBB3D;
+		};
+		C4CB35034AD41A1838C85C5A = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "Views/WatchOutboxView.swift";
+			lastKnownFileType = "sourcecode.swift";
+		};
+		0A38D173DEF56A995CF70E82 = {
+			isa = "PBXBuildFile";
+			fileRef = C4CB35034AD41A1838C85C5A;
+		};
+		2C83168F91C8B1AA64D334D5 = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "Info.plist";
+			lastKnownFileType = "text.plist.xml";
+		};
+		E33E870ADAB1F5FF3E7E41D2 = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "../MemosWatchIOS/Theme/MemosTheme.swift";
+			lastKnownFileType = "sourcecode.swift";
+		};
+		E8EB90E75C13EB575B5A9D79 = {
+			isa = "PBXBuildFile";
+			fileRef = E33E870ADAB1F5FF3E7E41D2;
+		};
+		F43FAE4B7D3B35815CAAD508 = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "AppIcon1024.png";
+			lastKnownFileType = "image.png";
+		};
+		E584869BFC4A7C6BE773E44B = {
+			isa = "PBXBuildFile";
+			fileRef = F43FAE4B7D3B35815CAAD508;
+		};
+		F8C8930C10837704D34B1E4E = {
+			isa = "PBXGroup";
+			children = (1E0C3EB814CF0CEAC1AC74D5, AE2AA63C0E360D5A01192592, E2A7D0F863AB15C3D86C89ED, 8BD649136436BE11A54DBB3D, C4CB35034AD41A1838C85C5A, 2C83168F91C8B1AA64D334D5, E33E870ADAB1F5FF3E7E41D2, F43FAE4B7D3B35815CAAD508);
+			path = "Apps/MemosWatchApp";
+			sourceTree = "<group>";
+		};
+		014978E4357AE4538FA5EAE4 = {
+			isa = "XCSwiftPackageProductDependency";
+			package = 59DE121DB1B8145E4C974543;
+			productName = "MemosWatchCore";
+		};
+		A8DEB273AC521153C56199A3 = {
+			isa = "PBXBuildFile";
+			productRef = 014978E4357AE4538FA5EAE4;
+		};
+		3E76BCCA4AF6CE00171CE85D = {
+			isa = "PBXSourcesBuildPhase";
+			buildActionMask = 2147483647;
+			files = (D9E167D3EEF13102EBDB30D3, E3E3B7B3660456211DA5C6E4, 825F7D55DD4FE2647E864B7E, C94B1ECC289513D67D21E089, 0A38D173DEF56A995CF70E82, E8EB90E75C13EB575B5A9D79);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		037833503E5158F607B9CB84 = {
+			isa = "PBXFrameworksBuildPhase";
+			buildActionMask = 2147483647;
+			files = (A8DEB273AC521153C56199A3);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FADB359D5B321143E7C195AA = {
+			isa = "PBXResourcesBuildPhase";
+			buildActionMask = 2147483647;
+			files = (E584869BFC4A7C6BE773E44B);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		365C5D717569233D91C4F0A8 = {
+			isa = "PBXContainerItemProxy";
+			containerPortal = 985959785319747668373CC6;
+			proxyType = 1;
+			remoteGlobalIDString = 62F583D7A10F97A5AEFC6A1A;
+			remoteInfo = "MemosWatchWidgets";
+		};
+		24FFEAE2CBAC039146AD3C09 = {
+			isa = "PBXTargetDependency";
+			target = 62F583D7A10F97A5AEFC6A1A;
+			targetProxy = 365C5D717569233D91C4F0A8;
+		};
+		961AE87A0466C2623E5EC9EF = {
+			isa = "PBXBuildFile";
+			fileRef = 91F5DA5C22DA3F3F7A99CC08;
+			settings = {
+				ATTRIBUTES = ("RemoveHeadersOnCopy", "CodeSignOnCopy");
+			};
+		};
+		2AE01C841A20195D0F06F7AD = {
+			isa = "PBXCopyFilesBuildPhase";
+			buildActionMask = 2147483647;
+			files = (961AE87A0466C2623E5EC9EF);
+			runOnlyForDeploymentPostprocessing = 0;
+			name = "Embed App Extensions";
+			dstPath = "";
+			dstSubfolderSpec = 13;
+		};
+		32DF9961B989D8E5360A2F66 = {
+			isa = "XCBuildConfiguration";
+			name = "Debug";
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MEMOSWATCH_BUNDLE_PREFIX).watchkitapp";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				INFOPLIST_FILE = "Apps/MemosWatchApp/Info.plist";
+				CODE_SIGN_STYLE = "Automatic";
+				DEVELOPMENT_TEAM = "$(MEMOSWATCH_DEVELOPMENT_TEAM)";
+				TARGETED_DEVICE_FAMILY = "4";
+				SDKROOT = "watchos";
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SKIP_INSTALL = "YES";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+				WATCHOS_DEPLOYMENT_TARGET = "10.0";
+			};
+		};
+		B299E164C6BA0E4AFABDDFEF = {
+			isa = "XCBuildConfiguration";
+			name = "Release";
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MEMOSWATCH_BUNDLE_PREFIX).watchkitapp";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				INFOPLIST_FILE = "Apps/MemosWatchApp/Info.plist";
+				CODE_SIGN_STYLE = "Automatic";
+				DEVELOPMENT_TEAM = "$(MEMOSWATCH_DEVELOPMENT_TEAM)";
+				TARGETED_DEVICE_FAMILY = "4";
+				SDKROOT = "watchos";
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SKIP_INSTALL = "YES";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+				WATCHOS_DEPLOYMENT_TARGET = "10.0";
+			};
+		};
+		FCDF1B2BB26846DCD6B9FD0D = {
+			isa = "XCConfigurationList";
+			buildConfigurations = (32DF9961B989D8E5360A2F66, B299E164C6BA0E4AFABDDFEF);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+		424879B1966DEC0D56535766 = {
+			isa = "PBXNativeTarget";
+			name = "MemosWatchApp";
+			productName = "MemosWatchApp";
+			productReference = CEB63A888EA8049865BDED1A;
+			productType = "com.apple.product-type.application";
+			buildConfigurationList = FCDF1B2BB26846DCD6B9FD0D;
+			buildPhases = (3E76BCCA4AF6CE00171CE85D, 037833503E5158F607B9CB84, FADB359D5B321143E7C195AA, 2AE01C841A20195D0F06F7AD);
+			buildRules = ();
+			dependencies = (24FFEAE2CBAC039146AD3C09);
+			packageProductDependencies = (014978E4357AE4538FA5EAE4);
+		};
+		337A2AC08D43204CBF5D8241 = {
+			isa = "PBXFileReference";
+			path = "MemosWatchIOS.app";
+			sourceTree = "BUILT_PRODUCTS_DIR";
+			explicitFileType = "wrapper.application";
+			includeInIndex = 0;
+		};
+		EF5DDBBF564303BF3AA53ECF = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "Audio/PhoneAudioPlayer.swift";
+			lastKnownFileType = "sourcecode.swift";
+		};
+		D619EA1A843173F44F8DBEBF = {
+			isa = "PBXBuildFile";
+			fileRef = EF5DDBBF564303BF3AA53ECF;
+		};
+		A842CA51803C7FEC6A160FB8 = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "Audio/PhoneAudioRecorder.swift";
+			lastKnownFileType = "sourcecode.swift";
+		};
+		F6AEF197F0FCEC2B65A7977E = {
+			isa = "PBXBuildFile";
+			fileRef = A842CA51803C7FEC6A160FB8;
+		};
+		740A631E4BA78374C8CDA7DC = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "Connectivity/PhoneConnectivityManager.swift";
+			lastKnownFileType = "sourcecode.swift";
+		};
+		5B9B6A544761C48216617AEB = {
+			isa = "PBXBuildFile";
+			fileRef = 740A631E4BA78374C8CDA7DC;
+		};
+		3B1647D270ABF321385DE8BB = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "MemosWatchIOSApp.swift";
+			lastKnownFileType = "sourcecode.swift";
+		};
+		8DEA9A84E82F0F389690B48F = {
+			isa = "PBXBuildFile";
+			fileRef = 3B1647D270ABF321385DE8BB;
+		};
+		BA2158A202394E742EF868EE = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "Theme/MemosTheme.swift";
+			lastKnownFileType = "sourcecode.swift";
+		};
+		AB7FED62D35716BCF3334872 = {
+			isa = "PBXBuildFile";
+			fileRef = BA2158A202394E742EF868EE;
+		};
+		5D341689EAA274A43E2EEA91 = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "Views/AudioShareSheet.swift";
+			lastKnownFileType = "sourcecode.swift";
+		};
+		47CEDAF0CBE98C73CBA8C4AC = {
+			isa = "PBXBuildFile";
+			fileRef = 5D341689EAA274A43E2EEA91;
+		};
+		5F83F792CD554FC9E82E3C19 = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "Views/ContentView.swift";
+			lastKnownFileType = "sourcecode.swift";
+		};
+		EBBBD2391EAF288BF9B83EAC = {
+			isa = "PBXBuildFile";
+			fileRef = 5F83F792CD554FC9E82E3C19;
+		};
+		4052B411E155B53203E88FE2 = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "Views/HomeView.swift";
+			lastKnownFileType = "sourcecode.swift";
+		};
+		E84FBD60BB3B3C574E98FC3E = {
+			isa = "PBXBuildFile";
+			fileRef = 4052B411E155B53203E88FE2;
+		};
+		E6C8034BB3FA44A4598C6368 = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "Views/OutboxView.swift";
+			lastKnownFileType = "sourcecode.swift";
+		};
+		4ABD0A9F0A9137EB938553A4 = {
+			isa = "PBXBuildFile";
+			fileRef = E6C8034BB3FA44A4598C6368;
+		};
+		22418B0584A0E925B64D77D0 = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "Views/SettingsView.swift";
+			lastKnownFileType = "sourcecode.swift";
+		};
+		420E136CBFA84A269DE286F3 = {
+			isa = "PBXBuildFile";
+			fileRef = 22418B0584A0E925B64D77D0;
+		};
+		F6CA5139F91EC61926BCA960 = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "Info.plist";
+			lastKnownFileType = "text.plist.xml";
+		};
+		741D0FEC5B71B5E641566026 = {
+			isa = "PBXBuildFile";
+			fileRef = F43FAE4B7D3B35815CAAD508;
+		};
+		E810E0F38E2E94DFD15FF7CB = {
+			isa = "PBXFileReference";
+			sourceTree = "<group>";
+			path = "Assets.xcassets";
+			lastKnownFileType = "folder.assetcatalog";
+		};
+		423C0E2742FAB32A833F46A4 = {
+			isa = "PBXBuildFile";
+			fileRef = E810E0F38E2E94DFD15FF7CB;
+		};
+		2A82150EDCD3B21D5E804CFE = {
+			isa = "PBXGroup";
+			children = (EF5DDBBF564303BF3AA53ECF, A842CA51803C7FEC6A160FB8, 740A631E4BA78374C8CDA7DC, 3B1647D270ABF321385DE8BB, BA2158A202394E742EF868EE, 5D341689EAA274A43E2EEA91, 5F83F792CD554FC9E82E3C19, 4052B411E155B53203E88FE2, E6C8034BB3FA44A4598C6368, 22418B0584A0E925B64D77D0, F6CA5139F91EC61926BCA960, E810E0F38E2E94DFD15FF7CB);
+			path = "Apps/MemosWatchIOS";
+			sourceTree = "<group>";
+		};
+		8A321CCC9B34C135C16969B1 = {
+			isa = "XCSwiftPackageProductDependency";
+			package = 59DE121DB1B8145E4C974543;
+			productName = "MemosWatchCore";
+		};
+		7D78472C776ED7EB8B00E53C = {
+			isa = "PBXBuildFile";
+			productRef = 8A321CCC9B34C135C16969B1;
+		};
+		7734DF70962C385550222982 = {
+			isa = "PBXSourcesBuildPhase";
+			buildActionMask = 2147483647;
+			files = (D619EA1A843173F44F8DBEBF, F6AEF197F0FCEC2B65A7977E, 5B9B6A544761C48216617AEB, 8DEA9A84E82F0F389690B48F, AB7FED62D35716BCF3334872, 47CEDAF0CBE98C73CBA8C4AC, EBBBD2391EAF288BF9B83EAC, E84FBD60BB3B3C574E98FC3E, 4ABD0A9F0A9137EB938553A4, 420E136CBFA84A269DE286F3);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4B44BDA79E364114E9BE6392 = {
+			isa = "PBXFrameworksBuildPhase";
+			buildActionMask = 2147483647;
+			files = (7D78472C776ED7EB8B00E53C);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		02E31B635F5496842412C29C = {
+			isa = "PBXResourcesBuildPhase";
+			buildActionMask = 2147483647;
+			files = (741D0FEC5B71B5E641566026, 423C0E2742FAB32A833F46A4);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		64086D65523E4540008E57B6 = {
+			isa = "PBXContainerItemProxy";
+			containerPortal = 985959785319747668373CC6;
+			proxyType = 1;
+			remoteGlobalIDString = 424879B1966DEC0D56535766;
+			remoteInfo = "MemosWatchApp";
+		};
+		EC2BE4AE79D8A6B75AA16DE6 = {
+			isa = "PBXTargetDependency";
+			target = 424879B1966DEC0D56535766;
+			targetProxy = 64086D65523E4540008E57B6;
+		};
+		9E000FA8041137213783CFFC = {
+			isa = "PBXBuildFile";
+			fileRef = CEB63A888EA8049865BDED1A;
+			settings = {
+				ATTRIBUTES = ("RemoveHeadersOnCopy");
+			};
+		};
+		6DD18EBF3A39A3A82A0916B5 = {
+			isa = "PBXCopyFilesBuildPhase";
+			buildActionMask = 2147483647;
+			files = (9E000FA8041137213783CFFC);
+			runOnlyForDeploymentPostprocessing = 0;
+			name = "Embed Watch Content";
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+		};
+		CDB2818AE424B919EF8A21A7 = {
+			isa = "XCBuildConfiguration";
+			name = "Debug";
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MEMOSWATCH_BUNDLE_PREFIX)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				INFOPLIST_FILE = "Apps/MemosWatchIOS/Info.plist";
+				CODE_SIGN_STYLE = "Automatic";
+				DEVELOPMENT_TEAM = "$(MEMOSWATCH_DEVELOPMENT_TEAM)";
+				TARGETED_DEVICE_FAMILY = "1";
+				SDKROOT = "iphoneos";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SKIP_INSTALL = "NO";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				SUPPORTS_MACCATALYST = "NO";
+			};
+		};
+		B65DFEBED2040837CF92CA91 = {
+			isa = "XCBuildConfiguration";
+			name = "Release";
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MEMOSWATCH_BUNDLE_PREFIX)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				INFOPLIST_FILE = "Apps/MemosWatchIOS/Info.plist";
+				CODE_SIGN_STYLE = "Automatic";
+				DEVELOPMENT_TEAM = "$(MEMOSWATCH_DEVELOPMENT_TEAM)";
+				TARGETED_DEVICE_FAMILY = "1";
+				SDKROOT = "iphoneos";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SKIP_INSTALL = "NO";
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				SUPPORTS_MACCATALYST = "NO";
+			};
+		};
+		7EB262D189C5B6FA3E6E0564 = {
+			isa = "XCConfigurationList";
+			buildConfigurations = (CDB2818AE424B919EF8A21A7, B65DFEBED2040837CF92CA91);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+		B4AD921BCACB9254FAED8261 = {
+			isa = "PBXNativeTarget";
+			name = "MemosWatchIOS";
+			productName = "MemosWatchIOS";
+			productReference = 337A2AC08D43204CBF5D8241;
+			productType = "com.apple.product-type.application";
+			buildConfigurationList = 7EB262D189C5B6FA3E6E0564;
+			buildPhases = (7734DF70962C385550222982, 4B44BDA79E364114E9BE6392, 02E31B635F5496842412C29C, 6DD18EBF3A39A3A82A0916B5);
+			buildRules = ();
+			dependencies = (EC2BE4AE79D8A6B75AA16DE6);
+			packageProductDependencies = (8A321CCC9B34C135C16969B1);
+		};
+		4EDC8BFAFC6BD936B849F38C = {
+			isa = "PBXGroup";
+			name = "Products";
+			children = (91F5DA5C22DA3F3F7A99CC08, CEB63A888EA8049865BDED1A, 337A2AC08D43204CBF5D8241);
+			sourceTree = "<group>";
+		};
+		EB814BE3CA3B78C0734C5605 = {
+			isa = "PBXGroup";
+			children = (BB46FAA54206ABCCC287A42B, A1341F2C8C6B989810F2EC1E, F8C8930C10837704D34B1E4E, 2A82150EDCD3B21D5E804CFE, 4EDC8BFAFC6BD936B849F38C);
+			sourceTree = "<group>";
+		};
+		433548979C024CC63B5F3B8D = {
+			isa = "XCBuildConfiguration";
+			name = "Debug";
+			buildSettings = {
+				SWIFT_VERSION = "6.0";
+				CLANG_ENABLE_MODULES = "YES";
+				CLANG_ENABLE_OBJC_ARC = "YES";
+				MARKETING_VERSION = "1.0";
+				CURRENT_PROJECT_VERSION = "4";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG";
+				DEBUG_INFORMATION_FORMAT = "dwarf";
+				ONLY_ACTIVE_ARCH = "YES";
+			};
+			baseConfigurationReference = BB46FAA54206ABCCC287A42B;
+		};
+		B800A40FDE6F0A0218D9BCD2 = {
+			isa = "XCBuildConfiguration";
+			name = "Release";
+			buildSettings = {
+				SWIFT_VERSION = "6.0";
+				CLANG_ENABLE_MODULES = "YES";
+				CLANG_ENABLE_OBJC_ARC = "YES";
+				MARKETING_VERSION = "1.0";
+				CURRENT_PROJECT_VERSION = "4";
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ONLY_ACTIVE_ARCH = "NO";
+			};
+			baseConfigurationReference = BB46FAA54206ABCCC287A42B;
+		};
+		3C05BEEE7303EE3FA7B250FA = {
+			isa = "XCConfigurationList";
+			buildConfigurations = (433548979C024CC63B5F3B8D, B800A40FDE6F0A0218D9BCD2);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+		985959785319747668373CC6 = {
+			isa = "PBXProject";
+			attributes = {
+				LastUpgradeCheck = "1630";
+				BuildIndependentTargetsInParallel = "YES";
+			};
+			buildConfigurationList = 3C05BEEE7303EE3FA7B250FA;
+			compatibilityVersion = "Xcode 15.0";
+			developmentRegion = "zh-Hans";
+			knownRegions = ("zh-Hans", "Base");
+			mainGroup = EB814BE3CA3B78C0734C5605;
+			productRefGroup = 4EDC8BFAFC6BD936B849F38C;
+			projectDirPath = "";
+			projectRoot = "";
+			packageReferences = (59DE121DB1B8145E4C974543);
+			targets = (B4AD921BCACB9254FAED8261, 424879B1966DEC0D56535766, 62F583D7A10F97A5AEFC6A1A);
+		};
+	};
+	rootObject = 985959785319747668373CC6;
+}

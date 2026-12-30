@@ -1,0 +1,10 @@
+// Default sanitized build configuration for the public repository.
+// Copy Config/Local.xcconfig.example to Config/Local.xcconfig (gitignored)
+// to configure your own Apple Developer Team, Bundle ID prefix, and default Memos URL.
+// Note: In .xcconfig files, write "https:/$()/" so "//" is not treated as a comment.
+
+MEMOSWATCH_BUNDLE_PREFIX = com.example.memoswatch
+MEMOSWATCH_DEVELOPMENT_TEAM =
+MEMOSWATCH_DEFAULT_SERVER_URL = https:/$()/memos.example.com
+
+#include? "Local.xcconfig"
