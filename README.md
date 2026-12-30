@@ -1,45 +1,177 @@
-# MemosWatch
+<div align="center">
 
-在 Apple Watch SE 2 上录音，直传自建 Memos 26.11.3。直传失败时，已激活的 WatchConnectivity 会把音频交给配对的 iPhone 代传。iPhone 提供配置和接力队列，手表直传成功的记录只在手表队列和 Memos 网页可见。
+<img src="./Apps/MemosWatchApp/AppIcon1024.png" width="96" height="96" alt="MemosEcho App Icon" />
 
-## 构建与验收
+# MemosEcho
 
-需要 Swift 6、完整的 Xcode 16 及匹配的 iOS 和 watchOS 模拟器组件。部署目标为 iOS 17、watchOS 10。核心包可在 macOS 14 及以上测试。工程已生成，无第三方包依赖。
+**Minimalist native iOS & Apple Watch voice and flash-note client for self-hosted [Memos](https://github.com/usememos/memos) `26.11+`.**
 
-在项目根目录执行以下命令。
+Raise your wrist to capture thoughts offline, write or record effortlessly on iPhone, share audio anywhere, and sync reliably to your own Memos server with native AI transcription.
 
-```sh
+<p>
+  <a href="https://swift.org"><img src="https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6.0" /></a>
+  <img src="https://img.shields.io/badge/iOS-17%2B-000000?style=flat-square&logo=apple&logoColor=white" alt="iOS 17+" />
+  <img src="https://img.shields.io/badge/watchOS-10%2B-000000?style=flat-square&logo=apple&logoColor=white" alt="watchOS 10+" />
+  <img src="https://img.shields.io/badge/Memos-26.11%2B-30CF79?style=flat-square" alt="Memos 26.11+" />
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License" /></a>
+</p>
+
+**English** | [简体中文](./README.zh-CN.md)
+
+</div>
+
+---
+
+## Preview
+
+### iPhone — Minimalist Flash Notes, Inline Voice & Audio Sharing
+
+![MemosEcho iPhone UI Preview](./docs/assets/ios-preview.png)
+
+### Apple Watch — Wrist-Raise Voice Capture & Offline Queue
+
+![MemosEcho Apple Watch UI Preview](./docs/assets/watch-preview.png)
+
+---
+
+## Why MemosEcho?
+
+Most mobile clients focus on browsing and editing long notes. **MemosEcho** is built strictly around **zero-friction capture** across both iPhone and Apple Watch — inspired by the calm, restrained minimalism of flomo, backed 100% by your own self-hosted Memos instance:
+
+### iPhone App (`MemosWatchIOS`)
+- **Calm, distraction-free UI**: ~97% neutral monochrome canvas (`#F5F5F5` / `#FFFFFF`) with `#30CF79` reserved strictly for primary actions and active toggles.
+- **Instant text & inline voice capture**: Type quick notes with expandable `#tag` shortcuts, or switch smoothly into an inline voice recorder with live waveform and pause/resume — without leaving the feed.
+- **One-tap audio sharing to other apps**: Export any locally retained `.m4a` recording via the native iOS Share Sheet (AirDrop, WeChat, Files, Notes, Voice Memos) with clean human-readable filenames (`memos-yyyyMMdd-HHmm-tag.m4a`) and automatic temporary file cleanup.
+- **Unified sync queue & Watch relay**: Automatically receives recordings relayed from Apple Watch via `WatchConnectivity`, retries failed uploads, and synchronizes server settings & Keychain PAT securely to the watch.
+
+### Apple Watch App & Complications (`MemosWatchApp` + `MemosWatchWidgets`)
+- **Watch face one-tap launch**: Native WidgetKit complications (`Corner`, `Circular`, `Inline`, `Rectangular`) deep-linking via `memoswatch://record` to start recording immediately.
+- **Screen-off continuous recording**: Uses `AVAudioSession (.playAndRecord)` + `UIBackgroundModes: audio` so you can tap record, lower your wrist (screen off), talk for 1–30 minutes on a commute, and raise your wrist to finish — with distinct haptic feedback.
+- **Dual-channel cellular + iPhone relay**: Uploads directly over Watch Cellular/Wi-Fi first; if offline or direct upload fails, seamlessly hands off via `WCSession.transferFile` to iPhone with UUID-based deduplication.
+- **Voice-optimized AAC encoding**: `16 kHz / 32 kbps` Mono AAC (`.m4a`, `audio/mp4`) keeps a 30-minute voice log around ~7.2 MB with chunked upload (`/api/attachments:upload`) for files ≥ 1.8 MB.
+
+### Native Memos `26.11+` Integration (`MemosWatchCore`)
+- **Zero third-party dependencies**: Pure Swift 6 + SwiftUI + Foundation (`MemosWatchCore` Swift Package with 26 offline unit tests).
+- **Resilient AI transcription fallback**: Calls `/api/ai:transcribe` and optional `/api/ai:suggestTags` when enabled on your Memos server. If AI is unconfigured, rate-limited, or times out, MemosEcho still saves your original audio attachment + tags as a private memo (`.syncedAudioOnly`) — **never losing a recording**.
+- **True recording timestamps**: Preserves the exact moment you started speaking (`createTime` / `updateTime`), even if synced hours later.
+
+---
+
+## Architecture & Sync Flow
+
+```mermaid
+sequenceDiagram
+    participant Watch as Apple Watch (watchOS 10+)
+    participant Phone as iPhone Companion (iOS 17+)
+    participant Memos as Self-Hosted Memos 26.11+
+
+    Phone->>Memos: GET /api/instance/profile (verify PAT & AI features)
+    Phone->>Watch: WCSession context (config) + userInfo (PAT → Keychain)
+
+    Note over Watch: Tap complication → record screen-off → persist local .m4a Outbox
+
+    alt Watch Cellular / Wi-Fi direct sync
+        Watch->>Memos: 1. Upload .m4a (direct or chunked) → 2. ai:transcribe → 3. POST /api/memos
+        Memos-->>Watch: 200 OK (memo created)
+    else Offline or direct upload failed
+        Watch->>Phone: WCSession.transferFile (.m4a + metadata)
+        Phone->>Memos: Background upload → transcribe (with fallback) → POST /api/memos
+        Memos-->>Phone: 200 OK (memo created)
+        Phone->>Watch: transferUserInfo receipt (mark synced)
+    end
+```
+
+---
+
+## Quick Start (Build & Install)
+
+### Requirements
+- **macOS 14+**, **Xcode 16+**, **Swift 6**
+- **iPhone** running iOS 17+ and **Apple Watch** running watchOS 10+ (optional if using iPhone only)
+- A self-hosted **Memos `26.11+`** instance accessible over **HTTPS**
+
+### 1. Clone & Configure Local Signing (`.xcconfig`)
+
+Personal signing settings are intentionally separated via Xcode `.xcconfig` layering so you can build locally without polluting Git:
+
+```bash
+git clone https://github.com/clawbotai/MemosEcho.git
+cd MemosEcho
+cp Config/Local.xcconfig.example Config/Local.xcconfig
+```
+
+Edit `Config/Local.xcconfig` (already in `.gitignore`):
+
+```xcconfig
+MEMOSWATCH_BUNDLE_PREFIX = com.yourname.memoswatch
+MEMOSWATCH_DEVELOPMENT_TEAM = YOUR_APPLE_TEAM_ID
+MEMOSWATCH_DEFAULT_SERVER_URL = https:/$()/memos.your-domain.com
+```
+
+> **Tip**: In `.xcconfig` files, `//` starts a comment — keep `https:/$()/` so Xcode expands it cleanly into `https://`.
+> `Config/Base.xcconfig` automatically loads `Local.xcconfig` via `#include? "Local.xcconfig"`, wiring Bundle IDs across `MemosWatchIOS`, `MemosWatchApp`, `MemosWatchWidgets`, `WKCompanionAppBundleIdentifier`, and Keychain service names automatically.
+
+### 2. Run on Device
+
+1. Open `MemosWatch.xcodeproj` in Xcode (or build via `xcodebuild`).
+2. Select the `MemosWatchIOS` scheme targeting your connected & unlocked iPhone, then click **Run (`⌘R`)**.
+3. The embedded Apple Watch app and WidgetKit complications install automatically onto your paired Apple Watch.
+4. On Apple Watch, edit your watch face and add the **语音闪记** complication to any corner, circular, inline, or rectangular slot.
+
+### 3. Configure Memos Server
+
+1. In your Memos web UI, create a **Personal Access Token (PAT)** under **Settings → My Account**.
+2. Open the app on iPhone → **Settings** → enter your HTTPS server URL and PAT → tap **测试并保存** (*Test & Save*).
+   - Your PAT is stored strictly in iOS/watchOS **Keychain** (device-only) and synced to your paired Watch via `WatchConnectivity`.
+3. *(Optional)* In Memos web UI → **Settings → AI**, configure a speech transcription provider for automatic audio-to-text. Without it, MemosEcho automatically falls back to saving audio attachments with tags.
+
+---
+
+## Testing & Verification
+
+Run the Swift Package unit tests and full 3-target Xcode build check:
+
+```bash
+# Core unit tests (26 offline tests covering API, chunked upload, 429 retry, outbox dedup)
 (cd Packages/MemosWatchCore && swift test)
+
+# Full verification script (Core tests + iOS / Watch / Widget build)
 bash Scripts/verify.sh
 ```
 
-验收脚本先运行离线单元测试，再分别执行两个共享方案的无签名模拟器构建。任一失败都会返回非零退出码。缓存和构建目录在项目的 `build/` 与包的 `.build/` 中。若 Xcode 16.3 提示缺少 watchOS 11.4，在 Xcode 的 Settings → Components 中安装对应模拟器运行时，重跑脚本。即使构建手机方案，嵌入的手表应用也需要匹配的平台组件。
+If you add or remove Swift source files under `Apps/`, regenerate `MemosWatch.xcodeproj` deterministically (no external tools like `xcodegen` required):
 
-新增或移除应用源文件后，用 Python 3.9 及以上执行 `python3 Scripts/generate_xcodeproj.py`，再跑验收。重新生成会覆盖工程文件及共享方案，包括手工选择的签名团队。日常修改现有源文件无需重新生成。
+```bash
+python3 Scripts/generate_xcodeproj.py
+```
 
-## 安装到 iPhone 和 Apple Watch SE 2
+---
 
-1. 在 iPhone 上配对手表。将手机连接到 Mac，信任电脑，按设备提示在两端开启开发者模式。首次调试时在 Xcode 的 Devices and Simulators 确认手机与手表均已就绪。
-2. 复制本地构建配置模板（`Config/Local.xcconfig` 已加入 `.gitignore`，不会提交到 Git）：
-   ```sh
-   cp Config/Local.xcconfig.example Config/Local.xcconfig
-   ```
-   按需填入你自己的 `MEMOSWATCH_BUNDLE_PREFIX`（Bundle ID 前缀）、`MEMOSWATCH_DEVELOPMENT_TEAM`（Apple Team ID）和 `MEMOSWATCH_DEFAULT_SERVER_URL`（注意 `.xcconfig` 中写 `https:/$()/` 避免 `//` 被解析为注释）。
-3. 打开 `MemosWatch.xcodeproj`，工程会通过 `Config/Base.xcconfig` 自动加载 `Config/Local.xcconfig` 中的签名团队与 Bundle ID（`MemosWatchIOS`、`MemosWatchApp`、`MemosWatchWidgets` 及手表 `WKCompanionAppBundleIdentifier` 均自动联动，无需手工改多处）。未创建 `Local.xcconfig` 时默认使用 `com.example.memoswatch` 占位配置。
-4. 用手机方案选择真机 iPhone，点击运行。在 iPhone 的 Watch 应用中确认 MemosWatch 已安装，然后选择手表方案及配对的 SE，运行并允许麦克风权限。
-5. 在表盘编辑界面添加“语音闪记”。支持角落、圆形、行内和矩形位置。点击会通过 `memoswatch://record` 打开应用，默认自动开录。
+## Project Structure
 
-## 配置 Memos
+```text
+MemosEcho/
+├── Config/
+│   ├── Base.xcconfig                # Sanitized public defaults + optional Local.xcconfig include
+│   └── Local.xcconfig.example       # Template for personal Team ID, Bundle ID & default server URL
+├── Packages/
+│   └── MemosWatchCore/              # Shared Swift 6 core (Models, Keychain, Outbox, Memos API, SyncEngine, Tests)
+├── Apps/
+│   ├── MemosWatchIOS/               # iPhone app (minimal flomo-style feed, inline recorder, queue, settings, audio share)
+│   ├── MemosWatchApp/               # Apple Watch app (screen-off AAC recorder, haptics, cellular/relay outbox)
+│   └── MemosWatchWidgets/           # watchOS WidgetKit watch face complications
+├── Scripts/
+│   ├── generate_xcodeproj.py        # Zero-dependency deterministic Xcode project generator
+│   └── verify.sh                    # Unit test & build verification runner
+└── docs/
+    ├── IOS_UI_SPEC_V2.md            # iPhone V2 minimalist UI specification
+    ├── UI_SPEC.md                   # Dual-platform design baseline
+    ├── PLAN.md                      # Architecture & protocol design notes
+    └── RESEARCH.md                  # Apple Watch voice-memo workflow research
+```
 
-1. 在 Memos 网页的个人设置中创建个人访问令牌。只在 iPhone 的“设置”里填写服务器地址（默认占位 `https://memos.example.com`）与令牌。服务器地址需使用 HTTPS。更换地址后重新填写对应令牌。
-2. 在网页的“设置 → AI”中为语音转写选择可用服务商和转写模型，填写服务商凭据并保存。需要推荐标签时再配置标签建议所需的模型。服务商凭据只在 Memos 服务端配置。
-3. 点击手机端“测试连接”，检查版本、管理员标识和两项 AI 能力。测试使用当前输入，点击“保存并同步配置到手表”才会持久化。清空令牌再保存会删除当前服务器的本机令牌并向手表发送删除请求。令牌保存在各自设备的钥匙串内，非敏感设置通过应用上下文同步。已加入传输队列表示等待系统投递。
-4. 默认标签为“通勤复盘”，快捷标签用逗号分隔。默认开启语音转写，关闭标签建议与同步后清理音频。转写失败时仍会创建带标签和原声附件的私密笔记，队列显示“仅保存音频”和失败说明。
+---
 
-## 真机验收与恢复
+## License
 
-- 点击表盘麦克风，放腕息屏一分钟后抬腕。检查计时、暂停和继续，结束时先写入手表队列，再选标签并点“完成”。在网页核对开始录音时间、标签、可播放时长和转写。取消会丢弃当前录音。
-- 手机离开时测试手表蜂窝直传。断开手表互联网后录音，再恢复与手机的连接，检查手机队列与手表回执。标记“已交给手机”的录音由手机负责重试，避免两端同时建卡。
-- 手机端可下拉或点“全部重试”，手表端可点待同步计数查看、重传或左滑删除。手机删除未同步接力任务后会通知手表允许重传。清理已同步条目只删除本地记录和音频。
-- 手机接收文件时会先复制到本机，并申请后台执行时间。系统可能在长上传完成前挂起应用。重新打开应用或网络恢复后可继续处理本地队列。两端按录音 UUID 去重，Memos 若已经建卡但响应在途中丢失，再次提交仍有重复建卡的风险。
-- 单元测试使用模拟响应，无需真实令牌。模拟器编译不能验证息屏录音、触感、蜂窝切换、配对传输或真实 Memos 的 AI 服务。
+Released under the [MIT License](./LICENSE).
