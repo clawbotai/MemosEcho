@@ -133,6 +133,21 @@ final class MemosWatchCoreTests: XCTestCase, @unchecked Sendable {
         XCTAssertThrowsError(try MemosAPIClient(serverURL: "http://example.invalid", tokens: tokens))
     }
 
+    func testLegacyConfigDefaultsToServerAsyncAndPersistsOptOut() throws {
+        let json = """
+        {"serverURL":"https://old.invalid","defaultTag":"灵感","quickTags":["灵感"],
+         "autoRecordFromWidget":false,"enableAITranscription":false,
+         "enableAISuggestTags":true,"autoDeleteSyncedAudio":true}
+        """
+        var config = try JSONDecoder().decode(AppConfig.self, from: Data(json.utf8))
+        XCTAssertTrue(config.preferServerAsyncTranscription)
+        XCTAssertEqual(config.serverURL, "https://old.invalid")
+        XCTAssertEqual(config.defaultTag, "灵感")
+        XCTAssertFalse(config.enableAITranscription)
+        config.preferServerAsyncTranscription = false
+        XCTAssertEqual(try JSONDecoder().decode(AppConfig.self, from: JSONEncoder().encode(config)), config)
+    }
+
     func testProfile() async throws {
         let profile = try await api([Reply("""
         {"version":"26.11.3","instanceUrl":"https://example.invalid",
@@ -227,8 +242,150 @@ final class MemosWatchCoreTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(imported.map(\.id), [item.id])
     }
 
-    func testFullSync() async throws {
+    func testServerAsyncUploadsAndCreatesTagOnlyMemoWithoutClientTranscription() async throws {
+        let result = try await runSync([upload, memo])
+        XCTAssertEqual(result.status, .synced)
+        XCTAssertEqual(result.memoName, "memos/b")
+        XCTAssertEqual(result.transcriptionStatus, "PENDING")
+        XCTAssertNil(result.transcript)
+        let calls = MockProtocol.calls
+        XCTAssertEqual(calls.filter { $0.path == "/api/ai:transcribe" }.count, 0)
+        XCTAssertEqual(calls.map(\.path), ["/api/attachments", "/api/memos"])
+        XCTAssertEqual(calls.first?.body["filename"] as? String, "watch_20231114_221320.m4a")
+        XCTAssertEqual(calls.first?.body["content"] as? String, bytes.base64EncodedString())
+        XCTAssertEqual(calls.last?.body["content"] as? String, "#工作")
+        XCTAssertEqual(calls.last?.body["attachments"] as? [[String: String]], [["name": "attachments/a"]])
+    }
+
+    func testFetchMemoReadsFirstAudioAndRejectsInvalidNames() async throws {
+        let client = try api([Reply("""
+        {"name":"memos/b","content":"#工作\\n\\n正文","attachments":[
+          {"type":"image/jpeg"},
+          {"type":"audio/mp4","transcription":{"status":"FAILED","text":"上次原文",
+           "summary":"上次摘要","provider":"getnote","error":"识别超时"}},
+          {"type":"audio/wav","transcription":{"status":"PENDING"}}]}
+        """)])
+        let snapshot = try await client.fetchMemo(name: "/memos/b")
+        XCTAssertEqual(snapshot, RemoteMemoSnapshot(name: "memos/b", content: "#工作\n\n正文",
+            transcriptionStatus: "FAILED", transcriptionText: "上次原文", transcriptionSummary: "上次摘要",
+            transcriptionProvider: "getnote", transcriptionError: "识别超时"))
+        for invalid in ["attachments/a", "memos/", "memos/../users", "memos/b/attachments"] {
+            do {
+                _ = try await client.fetchMemo(name: invalid)
+                XCTFail("不应接受资源名 \(invalid)")
+            } catch MemosError.invalidResponse {}
+        }
+        XCTAssertEqual(MockProtocol.calls.map(\.path), ["/api/memos/b"])
+        XCTAssertEqual(MockProtocol.calls.first?.method, "GET")
+    }
+
+    func testFetchMemoNumericAndOmittedStatus() async throws {
+        for (number, expected) in ["STATUS_UNSPECIFIED", "PENDING", "COMPLETED", "FAILED"].enumerated() {
+            let client = try api([Reply("""
+            {"name":"memos/b","attachments":[{"type":"audio/mp4","transcription":{"status":\(number)}}]}
+            """)])
+            let snapshot = try await client.fetchMemo(name: "memos/b")
+            XCTAssertEqual(snapshot.transcriptionStatus, expected)
+        }
+        let client = try api([Reply(#"{"name":"memos/b","attachments":[{"type":"audio/mp4","transcription":{}}]}"#)])
+        let snapshot = try await client.fetchMemo(name: "memos/b")
+        XCTAssertNil(snapshot.transcriptionStatus)
+    }
+
+    func testRefreshCompletedPersistsSummaryTranscriptAndProvider() async throws {
+        let store = OutboxStore(directory: directory)
+        try await store.insert(item, audio: bytes)
+        let client = try api([upload, memo, Reply("""
+        {"name":"memos/b","content":"#工作\\n\\n正文","attachments":[{"type":"audio/mp4",
+         "transcription":{"status":"COMPLETED","summary":"摘要","text":"完整原文","provider":"getnote"}}]}
+        """)])
+        let engine = SyncEngine(store: store, config: AppConfig(), client: client)
+        let uploaded = try await engine.sync(item.id)
+        XCTAssertEqual(uploaded?.transcriptionStatus, "PENDING")
+        let result = try await engine.refreshRemoteTranscription(for: item.id)
+        XCTAssertEqual(result?.transcriptionStatus, "COMPLETED")
+        XCTAssertEqual(result?.summary, "摘要")
+        XCTAssertEqual(result?.transcript, "完整原文")
+        XCTAssertEqual(result?.transcriptionProvider, "getnote")
+        let saved = try await OutboxStore(directory: directory).item(item.id)
+        XCTAssertEqual(saved, result)
+        let remaining = try await engine.refreshPendingTranscriptions()
+        XCTAssertTrue(remaining.isEmpty)
+        XCTAssertEqual(MockProtocol.calls.map(\.method), ["POST", "POST", "GET"])
+    }
+
+    func testRefreshFailedKeepsMemoSyncedAndIgnoresTagOnlyBody() async throws {
+        _ = try await runSync([upload, memo])
+        let client = try api([Reply("""
+        {"name":"memos/b","content":"#工作 #随想\\n\\n#通勤/复盘","attachments":[{"type":"audio/mp4",
+         "transcription":{"status":"FAILED","text":"","summary":" ","error":"额度不足"}}]}
+        """)])
+        let engine = SyncEngine(store: OutboxStore(directory: directory), config: AppConfig(), client: client)
+        let result = try await engine.refreshRemoteTranscription(for: item.id)
+        XCTAssertEqual(result?.status, .synced)
+        XCTAssertEqual(result?.transcriptionStatus, "FAILED")
+        XCTAssertEqual(result?.errorMessage, "额度不足")
+        XCTAssertNil(result?.summary)
+        XCTAssertNil(result?.transcript)
+        let saved = try await OutboxStore(directory: directory).item(item.id)
+        XCTAssertEqual(saved, result)
+    }
+
+    func testBatchRefreshUsesBodyAndSkipsUnrelatedItems() async throws {
+        let store = OutboxStore(directory: directory)
+        var voice = item
+        voice.status = .synced
+        voice.memoName = "memos/b"
+        try await store.importSynced(voice)
+        var other = RecordingItem(duration: 1, targetServerURL: "https://other.invalid")
+        other.status = .synced
+        other.memoName = "memos/private"
+        try await store.importSynced(other)
+        var note = RecordingItem(textContent: "文字")
+        note.status = .synced
+        note.memoName = "memos/text"
+        try await store.insertText(note)
+        try await store.insert(RecordingItem(duration: 1), audio: bytes)
+        let client = try api([Reply("""
+        {"name":"memos/b","content":"#工作 #灵感\\n\\n# 会议标题\\n\\n正文 #标签",
+         "attachments":[{"type":"audio/mp4","transcription":{"status":2,"provider":"paraformer-v2","text":"原文"}}]}
+        """)])
+        let engine = SyncEngine(store: store, config: AppConfig(), client: client)
+        let results = try await engine.refreshPendingTranscriptions()
+        XCTAssertEqual(results.map(\.id), [voice.id])
+        XCTAssertEqual(results.first?.summary, "# 会议标题\n\n正文 #标签")
+        XCTAssertEqual(results.first?.transcript, "原文")
+        XCTAssertEqual(MockProtocol.calls.map(\.path), ["/api/memos/b"])
+    }
+
+    func testMissingRemoteMemoReportsErrorWithoutBlockingOtherResults() async throws {
+        let store = OutboxStore(directory: directory)
+        var first = RecordingItem(recordedAt: item.recordedAt.addingTimeInterval(1), duration: 2)
+        first.status = .synced
+        first.memoName = "memos/deleted"
+        first.transcriptionStatus = "PENDING"
+        try await store.importSynced(first)
+        var second = item
+        second.status = .synced
+        second.memoName = "memos/b"
+        second.transcriptionStatus = "PENDING"
+        try await store.importSynced(second)
+        let client = try api([Reply("{}", 404), Reply("""
+        {"name":"memos/b","attachments":[{"type":"audio/mp4","transcription":{"status":"COMPLETED","text":"原文"}}]}
+        """)])
+        let engine = SyncEngine(store: store, config: AppConfig(), client: client)
+        do {
+            _ = try await engine.refreshPendingTranscriptions()
+            XCTFail("应报告闪记不存在")
+        } catch MemosError.http(404) {}
+        let saved = try await store.item(second.id)
+        XCTAssertEqual(saved?.transcript, "原文")
+        XCTAssertEqual(MockProtocol.calls.map(\.path), ["/api/memos/deleted", "/api/memos/b"])
+    }
+
+    func testLegacyFullSync() async throws {
         var config = AppConfig()
+        config.preferServerAsyncTranscription = false
         config.enableAISuggestTags = true
         config.autoDeleteSyncedAudio = true
         let result = try await runSync([upload, text, Reply(##"{"tags":["#工作","灵感","灵感"]}"##), memo],
@@ -259,7 +416,9 @@ final class MemosWatchCoreTests: XCTestCase, @unchecked Sendable {
     }
 
     func testTranscriptionPrecondition() async throws {
-        let result = try await runSync([upload, Reply(#"{"code":"FailedPrecondition"}"#, 400), memo])
+        var config = AppConfig()
+        config.preferServerAsyncTranscription = false
+        let result = try await runSync([upload, Reply(#"{"code":"FailedPrecondition"}"#, 400), memo], config: config)
         XCTAssertEqual(result.status, .syncedAudioOnly)
         XCTAssertTrue(result.errorMessage?.contains("转写失败") == true)
         XCTAssertEqual(MockProtocol.calls.last?.body["content"] as? String, "#工作")
@@ -267,7 +426,9 @@ final class MemosWatchCoreTests: XCTestCase, @unchecked Sendable {
     }
 
     func testTranscriptionTimeout() async throws {
-        let result = try await runSync([upload, Reply("", 0), memo])
+        var config = AppConfig()
+        config.preferServerAsyncTranscription = false
+        let result = try await runSync([upload, Reply("", 0), memo], config: config)
         XCTAssertEqual(result.status, .syncedAudioOnly)
         XCTAssertNotNil(result.errorMessage)
         XCTAssertEqual(result.memoName, "memos/b")
@@ -275,6 +436,7 @@ final class MemosWatchCoreTests: XCTestCase, @unchecked Sendable {
 
     func testTagFailure() async throws {
         var config = AppConfig()
+        config.preferServerAsyncTranscription = false
         config.enableAISuggestTags = true
         let result = try await runSync([upload, text, Reply("{}", 500), memo], config: config)
         XCTAssertEqual(result.status, .synced)
@@ -306,7 +468,8 @@ final class MemosWatchCoreTests: XCTestCase, @unchecked Sendable {
         let results = try await engine.syncAllPending()
         XCTAssertEqual(results.map(\.id), [item.id])
         XCTAssertEqual(results.first?.retryCount, 1)
-        XCTAssertEqual(results.first?.status, .syncedAudioOnly)
+        XCTAssertEqual(results.first?.status, .synced)
+        XCTAssertNil(results.first?.transcriptionStatus)
         XCTAssertEqual(MockProtocol.calls.last?.body["content"] as? String, "#工作")
     }
 
@@ -345,14 +508,14 @@ final class MemosWatchCoreTests: XCTestCase, @unchecked Sendable {
     func testConcurrentEnginesCreateOnlyOneMemo() async throws {
         let store = OutboxStore(directory: directory)
         try await store.insert(item, audio: bytes)
-        let client = try api([upload, text, memo])
+        let client = try api([upload, memo])
         let a = SyncEngine(store: store, config: AppConfig(), client: client)
         let b = SyncEngine(store: store, config: AppConfig(), client: client)
         async let first = a.sync(item.id)
         async let second = b.sync(item.id)
         let results = try await [first, second].compactMap { $0 }
         XCTAssertEqual(results.map(\.status), [.synced])
-        XCTAssertEqual(MockProtocol.calls.map(\.path), ["/api/attachments", "/api/ai:transcribe", "/api/memos"])
+        XCTAssertEqual(MockProtocol.calls.map(\.path), ["/api/attachments", "/api/memos"])
     }
 
     func testRateLimitStopsAfterThreeRetries() async throws {
@@ -447,6 +610,9 @@ final class MemosWatchCoreTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(saved?.retryCount, 2)
         XCTAssertEqual(saved?.targetServerURL, "https://old.invalid")
         XCTAssertNil(saved?.waveformSamples)
+        XCTAssertNil(saved?.summary)
+        XCTAssertNil(saved?.transcriptionStatus)
+        XCTAssertNil(saved?.transcriptionProvider)
     }
 
     func testTextServerMismatchBlocksSuggestionsAndCreation() async throws {
@@ -553,11 +719,11 @@ final class MemosWatchCoreTests: XCTestCase, @unchecked Sendable {
         phone.tags = ["工作", "灵感"]
         phone.waveformSamples = [0.15, 0.3, 0.2].waveformSummary
         try await store.insert(phone, audio: bytes)
-        let engine = try SyncEngine(store: store, config: AppConfig(), client: api([upload, text, memo]))
+        let engine = try SyncEngine(store: store, config: AppConfig(), client: api([upload, memo]))
         let result = try await engine.sync(phone.id)
         XCTAssertEqual(result?.status, .synced)
         XCTAssertTrue((MockProtocol.calls.first?.body["filename"] as? String)?.hasPrefix("iphone_") == true)
-        XCTAssertEqual(MockProtocol.calls.last?.body["content"] as? String, "#工作 #灵感\n\n今天完成了测试")
+        XCTAssertEqual(MockProtocol.calls.last?.body["content"] as? String, "#工作 #灵感")
         let restored = try await OutboxStore(directory: directory).item(phone.id)
         XCTAssertEqual(restored?.waveformSamples, phone.waveformSamples)
         let audio = try await store.audio(phone)

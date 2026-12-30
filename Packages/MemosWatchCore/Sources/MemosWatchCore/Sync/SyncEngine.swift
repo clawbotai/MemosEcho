@@ -38,7 +38,7 @@ public actor SyncEngine {
                 format.dateFormat = "'\(source)_'yyyyMMdd_HHmmss'.m4a'"
                 let filename = format.string(from: item.recordedAt)
                 attachment = try await client.upload(audio, filename: filename)
-                if config.enableAITranscription {
+                if config.enableAITranscription && !config.preferServerAsyncTranscription {
                     if audio.count > Self.maxTranscriptionAudioBytes {
                         item.errorMessage = "音频超过 25 MiB 转写上限，已保留原声"
                     } else {
@@ -55,7 +55,8 @@ public actor SyncEngine {
                     }
                 }
             }
-            let body = item.textContent ?? item.transcript
+            let serverAsync = item.kind == .voice && config.preferServerAsyncTranscription
+            let body = serverAsync ? nil : (item.textContent ?? item.transcript)
             if config.enableAISuggestTags, let text = body {
                 do {
                     tags += try await client.suggestTags(content: text, candidateTags: config.quickTags)
@@ -71,7 +72,12 @@ public actor SyncEngine {
             item.memoName = try await client.createMemo(content: content, recordedAt: item.recordedAt,
                                                         attachment: attachment)
             item.tags = tags
-            item.status = item.kind == .voice && item.transcript == nil ? .syncedAudioOnly : .synced
+            if serverAsync {
+                item.status = .synced
+                item.transcriptionStatus = config.enableAITranscription ? "PENDING" : nil
+            } else {
+                item.status = item.kind == .voice && item.transcript == nil ? .syncedAudioOnly : .synced
+            }
         } catch {
             item.status = .failed
             item.errorMessage = error.localizedDescription
@@ -94,11 +100,66 @@ public actor SyncEngine {
         return item
     }
 
+    public func refreshRemoteTranscription(for id: UUID) async throws -> RecordingItem? {
+        guard let item = try await store.item(id) else { return nil }
+        return try await refresh(item)
+    }
+
+    public func refreshPendingTranscriptions() async throws -> [RecordingItem] {
+        var results: [RecordingItem] = []
+        var missingMemo = false
+        for item in try await store.list() {
+            do {
+                if let updated = try await refresh(item) { results.append(updated) }
+            } catch MemosError.http(404) {
+                // 单条闪记已被删除，先保存其余结果，再向调用方报告。
+                missingMemo = true
+            }
+        }
+        if missingMemo { throw MemosError.http(404) }
+        return results
+    }
+
+    private func refresh(_ original: RecordingItem) async throws -> RecordingItem? {
+        guard original.kind == .voice, original.status.completed,
+              let name = original.memoName, !name.isEmpty,
+              original.transcriptionStatus == "PENDING" || (original.transcript == nil && original.summary == nil)
+        else { return nil }
+        if let bound = original.targetServerURL, !bound.isEmpty, bound != config.serverURL { return nil }
+
+        let snapshot = try await client.fetchMemo(name: name)
+        var item = original
+        item.transcriptionStatus = snapshot.transcriptionStatus
+        item.transcriptionProvider = snapshot.transcriptionProvider?.nonBlank
+        item.transcript = snapshot.transcriptionText?.nonBlank
+        item.summary = snapshot.transcriptionSummary?.nonBlank ?? snapshot.content
+            .split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            .filter { $0.wholeMatch(of: /\s*#[^\s#]+(?:\s+#[^\s#]+)*\s*/) == nil }
+            .joined(separator: "\n").nonBlank
+        if item.transcriptionStatus == "FAILED" {
+            item.errorMessage = snapshot.transcriptionError?.nonBlank ?? "服务端识别失败"
+        } else if original.transcriptionStatus == "FAILED" || item.transcriptionStatus == "COMPLETED" {
+            item.errorMessage = nil
+        }
+        if item != original {
+            guard try await store.item(item.id) == original else { return nil }
+            try await store.update(item)
+        }
+        return item
+    }
+
     public func syncAllPending() async throws -> [RecordingItem] {
         var results: [RecordingItem] = []
         for item in try await store.list() where item.canRetryAutomatically {
             if let result = try await sync(item.id) { results.append(result) }
         }
         return results
+    }
+}
+
+private extension String {
+    var nonBlank: String? {
+        let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 }

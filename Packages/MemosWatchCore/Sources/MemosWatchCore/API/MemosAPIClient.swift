@@ -54,6 +54,16 @@ public enum MemosError: LocalizedError {
     }
 }
 
+public struct RemoteMemoSnapshot: Sendable, Equatable {
+    public let name: String
+    public let content: String
+    public let transcriptionStatus: String?
+    public let transcriptionText: String?
+    public let transcriptionSummary: String?
+    public let transcriptionProvider: String?
+    public let transcriptionError: String?
+}
+
 public struct MemosAPIClient: Sendable {
     private let server: URL
     private let tokens: any TokenStoring
@@ -127,6 +137,51 @@ public struct MemosAPIClient: Sendable {
         let result: InstanceProfile = try await request("instance/profile")
         guard result.admin?.isPresent == true else { throw MemosError.unauthorized }
         return result
+    }
+
+    public func fetchMemo(name: String) async throws -> RemoteMemoSnapshot {
+        struct Status: Decodable {
+            let value: String
+
+            init(from decoder: Decoder) throws {
+                let container = try decoder.singleValueContainer()
+                let raw: String
+                do { raw = try container.decode(String.self) }
+                catch DecodingError.typeMismatch { raw = String(try container.decode(Int.self)) }
+                value = switch raw {
+                case "0": "STATUS_UNSPECIFIED"
+                case "1": "PENDING"
+                case "2": "COMPLETED"
+                case "3": "FAILED"
+                default: raw
+                }
+            }
+        }
+        struct Transcription: Decodable {
+            let status: Status?
+            let text, summary, provider, error: String?
+        }
+        struct Attachment: Decodable {
+            let type: String?
+            let transcription: Transcription?
+        }
+        struct Memo: Decodable {
+            let name: String
+            let content: String?
+            let attachments: [Attachment]?
+        }
+
+        let path = String(name.drop(while: { $0 == "/" }))
+        guard path.wholeMatch(of: #/memos/[A-Za-z0-9_-]+/#) != nil else { throw MemosError.invalidResponse }
+        let memo: Memo = try await request(path)
+        guard memo.name == path else { throw MemosError.invalidResponse }
+        let result = memo.attachments?.first {
+            $0.type?.hasPrefix("audio/") ?? ($0.transcription != nil)
+        }?.transcription
+        return RemoteMemoSnapshot(name: memo.name, content: memo.content ?? "",
+                                  transcriptionStatus: result?.status?.value, transcriptionText: result?.text,
+                                  transcriptionSummary: result?.summary, transcriptionProvider: result?.provider,
+                                  transcriptionError: result?.error)
     }
 
     private struct Resource: Decodable { let name: String }

@@ -16,10 +16,23 @@ public struct AppConfig: Codable, Sendable, Equatable {
     public var quickTags = ["通勤复盘", "灵感", "工作", "待办", "随想"]
     public var autoRecordFromWidget = true
     public var enableAITranscription = true
+    public var preferServerAsyncTranscription = true
     public var enableAISuggestTags = false
     public var autoDeleteSyncedAudio = false
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        serverURL = try values.decode(String.self, forKey: .serverURL)
+        defaultTag = try values.decode(String.self, forKey: .defaultTag)
+        quickTags = try values.decode([String].self, forKey: .quickTags)
+        autoRecordFromWidget = try values.decode(Bool.self, forKey: .autoRecordFromWidget)
+        enableAITranscription = try values.decode(Bool.self, forKey: .enableAITranscription)
+        preferServerAsyncTranscription = try values.decodeIfPresent(Bool.self, forKey: .preferServerAsyncTranscription) ?? true
+        enableAISuggestTags = try values.decode(Bool.self, forKey: .enableAISuggestTags)
+        autoDeleteSyncedAudio = try values.decode(Bool.self, forKey: .autoDeleteSyncedAudio)
+    }
 
     public static func tag(_ raw: String) -> String? {
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "#")))

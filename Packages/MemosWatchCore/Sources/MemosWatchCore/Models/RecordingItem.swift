@@ -33,6 +33,9 @@ public struct RecordingItem: Codable, Identifiable, Sendable, Equatable {
     public var status: SyncStatus = .pending
     public var memoName: String?
     public var transcript: String?
+    public var summary: String?
+    public var transcriptionStatus: String?
+    public var transcriptionProvider: String?
     public var errorMessage: String?
     public var retryCount = 0
     public var receivedByPhone: Bool?
@@ -76,6 +79,9 @@ public struct RecordingItem: Codable, Identifiable, Sendable, Equatable {
         status = try values.decode(SyncStatus.self, forKey: .status)
         memoName = try values.decodeIfPresent(String.self, forKey: .memoName)
         transcript = try values.decodeIfPresent(String.self, forKey: .transcript)
+        summary = try values.decodeIfPresent(String.self, forKey: .summary)
+        transcriptionStatus = try values.decodeIfPresent(String.self, forKey: .transcriptionStatus)
+        transcriptionProvider = try values.decodeIfPresent(String.self, forKey: .transcriptionProvider)
         errorMessage = try values.decodeIfPresent(String.self, forKey: .errorMessage)
         receivedByPhone = try values.decodeIfPresent(Bool.self, forKey: .receivedByPhone)
         needsReview = try values.decodeIfPresent(Bool.self, forKey: .needsReview)

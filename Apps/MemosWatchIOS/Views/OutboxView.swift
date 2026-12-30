@@ -42,6 +42,7 @@ struct OutboxView: View {
                     }
                 }.padding(.horizontal, 14).padding(.vertical, 10)
             }
+            .refreshable { await phone.refreshTranscriptions() }
         }
         .background(IOSTheme.page.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar)
         .confirmationDialog("清理本机已同步的 \(cleanupIDs.count) 条闪记？", isPresented: $clearing, titleVisibility: .visible) {
@@ -84,6 +85,7 @@ struct MemoCard: View {
     @State private var export: AudioExport?
     @State private var exporting = false
     private var completed: Bool { item.status.completed }
+    private var content: String? { item.summary ?? item.textContent ?? item.transcript }
     private var tags: [String] { item.tags ?? [item.selectedTag].compactMap { $0 } }
     private var audio: URL { phone.store.audioURL(item) }
     private var hasAudio: Bool { item.kind == .voice && FileManager.default.fileExists(atPath: audio.path) }
@@ -116,8 +118,14 @@ struct MemoCard: View {
                     Text("本地未保留原声 · " + MemosTheme.time(item.duration))
                         .memosFont(12).foregroundStyle(IOSTheme.secondary)
                 }
-                if !queue, let body = item.textContent ?? item.transcript {
+                if !queue, let body = content {
                     memoText(body).memosFont(15).lineSpacing(6).textSelection(.enabled).tint(IOSTheme.ink)
+                }
+                if let summary = item.summary, let transcript = item.transcript, transcript != summary {
+                    DisclosureGroup("转写原文") {
+                        Text(transcript).lineSpacing(4).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+                    }.memosFont(13).foregroundStyle(IOSTheme.action).tint(IOSTheme.secondary)
                 }
                 if !tags.isEmpty { TagStrip(tags: tags) }
             }
@@ -178,8 +186,16 @@ struct MemoCard: View {
             }.memosFont(13).foregroundStyle(IOSTheme.secondary)
                 .padding(.trailing, queue ? 0 : 32).frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
             if queue {
-                Text(item.textContent ?? item.transcript ?? "语音闪记 · \(MemosTheme.time(item.duration))")
+                Text(content ?? "语音闪记 · \(MemosTheme.time(item.duration))")
                     .memosFont(15).lineSpacing(6).lineLimit(expanded ? nil : 2).multilineTextAlignment(.leading)
+            }
+            if item.transcriptionStatus == "PENDING" {
+                Text("服务端识别中…").memosFont(12).foregroundStyle(IOSTheme.secondary)
+            } else if item.transcriptionStatus == "FAILED" {
+                Text(item.errorMessage ?? "服务端识别失败").memosFont(12).foregroundStyle(IOSTheme.error)
+            } else if let provider = item.transcriptionProvider {
+                Text(provider == "getnote" ? "Get笔记" : provider == "paraformer-v2" ? "Paraformer" : provider)
+                    .memosFont(12).foregroundStyle(IOSTheme.secondary)
             }
         }
     }

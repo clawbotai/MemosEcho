@@ -30,6 +30,7 @@ struct HomeView: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            .refreshable { await phone.refreshTranscriptions() }
             .safeAreaInset(edge: .bottom, spacing: 0) { composer }
         }
         .background(IOSTheme.page.ignoresSafeArea())

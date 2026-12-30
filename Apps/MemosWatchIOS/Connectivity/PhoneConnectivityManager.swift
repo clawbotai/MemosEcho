@@ -18,6 +18,7 @@ final class PhoneConnectivityManager: NSObject, ObservableObject, WCSessionDeleg
     @Published private(set) var connected = true
     let store = OutboxStore()
     private var active = Set<UUID>()
+    private var refreshingTranscriptions = false
     private let monitor = NWPathMonitor()
     private let session = WCSession.isSupported() ? WCSession.default : nil
     private var pendingReceipts: [String: [String: String]] = {
@@ -298,6 +299,41 @@ final class PhoneConnectivityManager: NSObject, ObservableObject, WCSessionDeleg
                 items = try await store.list()
             }
         } catch { failure = error.localizedDescription }
+    }
+
+    var pendingTranscriptionIDs: [UUID] {
+        items.filter { $0.transcriptionStatus == "PENDING" }.map(\.id)
+    }
+
+    func pollTranscriptions() async {
+        guard !pendingTranscriptionIDs.isEmpty else { return }
+        do {
+            for delay in [8, 12] {
+                try await Task.sleep(for: .seconds(delay))
+                await refreshTranscriptions(automatic: true)
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            notice = error.localizedDescription
+        }
+    }
+
+    func refreshTranscriptions(automatic: Bool = false) async {
+        guard connected, !refreshingTranscriptions else { return }
+        refreshingTranscriptions = true
+        defer { refreshingTranscriptions = false }
+        do {
+            let engine = try SyncEngine(store: store, config: config, client: client())
+            _ = try await engine.refreshPendingTranscriptions()
+        } catch {
+            if !Task.isCancelled {
+                let message = "刷新识别结果失败：" + error.localizedDescription
+                if automatic { notice = message } else { failure = message }
+            }
+        }
+        do { items = try await store.list() }
+        catch { failure = error.localizedDescription }
     }
 
     func remove(_ id: UUID? = nil, syncedIDs: Set<UUID> = []) async {
