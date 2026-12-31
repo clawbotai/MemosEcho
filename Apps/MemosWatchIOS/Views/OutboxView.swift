@@ -1,3 +1,5 @@
+// 让手机端构建时的应用意图元数据提取器找到系统框架。
+import AppIntents
 import MemosWatchCore
 import SwiftUI
 
@@ -43,6 +45,7 @@ struct OutboxView: View {
                 }.padding(.horizontal, 14).padding(.vertical, 10)
             }
             .refreshable { await phone.refreshTranscriptions() }
+            .overlay(alignment: .bottom) { NoticeToast() }
         }
         .background(IOSTheme.page.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar)
         .confirmationDialog("清理本机已同步的 \(cleanupIDs.count) 条闪记？", isPresented: $clearing, titleVisibility: .visible) {
@@ -85,7 +88,11 @@ struct MemoCard: View {
     @State private var export: AudioExport?
     @State private var exporting = false
     private var completed: Bool { item.status.completed }
-    private var content: String? { item.summary ?? item.textContent ?? item.transcript }
+    private var content: String? {
+        let body = item.kind == .text ? item.textContent : item.summary ?? item.textContent
+        guard let body, !body.allSatisfy(\.isWhitespace) else { return nil }
+        return body
+    }
     private var tags: [String] { item.tags ?? [item.selectedTag].compactMap { $0 } }
     private var audio: URL { phone.store.audioURL(item) }
     private var hasAudio: Bool { item.kind == .voice && FileManager.default.fileExists(atPath: audio.path) }
@@ -112,20 +119,11 @@ struct MemoCard: View {
                 }
             }
             if !queue || ((completed || hasAudio) && expanded) {
-                if hasAudio {
-                    AudioTrack(item: item, url: audio, share: shareAudio)
-                } else if item.kind == .voice {
-                    Text("本地未保留原声 · " + MemosTheme.time(item.duration))
-                        .memosFont(12).foregroundStyle(IOSTheme.secondary)
-                }
                 if !queue, let body = content {
                     memoText(body).memosFont(15).lineSpacing(6).textSelection(.enabled).tint(IOSTheme.ink)
                 }
-                if let summary = item.summary, let transcript = item.transcript, transcript != summary {
-                    DisclosureGroup("转写原文") {
-                        Text(transcript).lineSpacing(4).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
-                    }.memosFont(13).foregroundStyle(IOSTheme.action).tint(IOSTheme.secondary)
+                if item.kind == .voice {
+                    AudioTranscriptCard(item: item, url: hasAudio ? audio : nil, share: shareAudio)
                 }
                 if !tags.isEmpty { TagStrip(tags: tags) }
             }
@@ -185,17 +183,9 @@ struct MemoCard: View {
                 }
             }.memosFont(13).foregroundStyle(IOSTheme.secondary)
                 .padding(.trailing, queue ? 0 : 32).frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
-            if queue {
-                Text(content ?? "语音闪记 · \(MemosTheme.time(item.duration))")
+            if queue, !expanded || content != nil {
+                Text(content ?? item.transcript ?? "语音闪记 · \(MemosTheme.time(item.duration))")
                     .memosFont(15).lineSpacing(6).lineLimit(expanded ? nil : 2).multilineTextAlignment(.leading)
-            }
-            if item.transcriptionStatus == "PENDING" {
-                Text("服务端识别中…").memosFont(12).foregroundStyle(IOSTheme.secondary)
-            } else if item.transcriptionStatus == "FAILED" {
-                Text(item.errorMessage ?? "服务端识别失败").memosFont(12).foregroundStyle(IOSTheme.error)
-            } else if let provider = item.transcriptionProvider {
-                Text(provider == "getnote" ? "Get笔记" : provider == "paraformer-v2" ? "Paraformer" : provider)
-                    .memosFont(12).foregroundStyle(IOSTheme.secondary)
             }
         }
     }
@@ -254,40 +244,162 @@ struct MemoCard: View {
     }
 }
 
-private struct AudioTrack: View {
+private struct AudioTranscriptCard: View {
+    @EnvironmentObject private var phone: PhoneConnectivityManager
     @EnvironmentObject private var player: PhoneAudioPlayer
     @EnvironmentObject private var recorder: PhoneAudioRecorder
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var transcriptExpanded = false
     let item: RecordingItem
-    let url: URL
+    let url: URL?
     let share: () -> Void
 
+    private var pending: Bool { item.transcriptionStatus == "PENDING" }
+    private var failed: Bool { item.transcriptionStatus == "FAILED" }
+    private var busy: Bool { phone.busyTranscriptionIDs.contains(item.id) }
+    private var remote: Bool { item.status.completed && item.memoName != nil }
+    private var transcript: String? {
+        guard let text = item.transcript, !text.allSatisfy(\.isWhitespace) else { return nil }
+        return text
+    }
+    private var canExpand: Bool {
+        remote || pending || failed || item.transcriptionStatus == "COMPLETED" || transcript != nil
+    }
+
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10)
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                if let url {
+                    playback(url)
+                } else {
+                    Image(systemName: "waveform").font(.system(size: 12)).foregroundStyle(IOSTheme.missingWave)
+                        .frame(width: 22, height: 22).background(IOSTheme.missingAudio, in: Circle())
+                        .frame(width: 44).accessibilityHidden(true)
+                    Text("本地未保留原声 · " + MemosTheme.time(item.duration))
+                        .memosFont(12.5).foregroundStyle(IOSTheme.secondary).lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if canExpand { toggle.padding(.leading, 10) }
+            }.padding(.trailing, 10).frame(minHeight: 42)
+            if canExpand && transcriptExpanded {
+                IOSTheme.audioDivider.frame(height: 0.5)
+                VStack(alignment: .leading, spacing: 10) {
+                    transcription
+                    if transcript != nil || remote || url != nil || item.transcriptionProvider != nil {
+                        IOSTheme.divider.frame(height: 0.5)
+                        toolbar
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+            }
+        }
+        .background(IOSTheme.audio, in: shape)
+        .overlay(shape.strokeBorder(IOSTheme.divider, lineWidth: 0.5))
+        .tint(IOSTheme.action)
+    }
+
+    private func playback(_ url: URL) -> some View {
         let current = player.current == item.id
         let playing = current && player.playing
         let progress = current ? player.progress : 0
-        let remaining = max(0, item.duration - floor(item.duration * progress))
-        HStack(spacing: 0) {
+        let duration = MemosTheme.time(item.duration)
+        return HStack(spacing: 0) {
             Button {
                 do { try player.toggle(item.id, url: url) }
                 catch { player.failure = error.localizedDescription }
             } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: playing ? "pause.fill" : "play.fill").font(.system(size: 10))
-                        .foregroundStyle(.white).frame(width: 22, height: 22).background(IOSTheme.ink, in: Circle())
-                    GeometryReader { proxy in
-                        IOSTheme.track.overlay(alignment: .leading) {
-                            IOSTheme.status.frame(width: proxy.size.width * progress)
-                        }
-                    }.frame(height: 2)
-                    Text(MemosTheme.time(remaining))
-                        .font(.system(size: 12, design: .monospaced)).foregroundStyle(IOSTheme.secondary).fixedSize()
-                }.padding(.leading, 10).frame(height: 40).contentShape(Rectangle())
+                Image(systemName: playing ? "pause.fill" : "play.fill").font(.system(size: 10))
+                    .foregroundStyle(.white).frame(width: 22, height: 22).background(IOSTheme.ink, in: Circle())
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
             }.disabled(recorder.state != .idle)
-                .accessibilityLabel((playing ? "暂停原声 " : "播放原声 ") + MemosTheme.time(item.duration))
-            Button(action: share) {
-                Image(systemName: "square.and.arrow.up").font(.system(size: 14)).foregroundStyle(IOSTheme.secondary)
-                    .frame(width: 40, height: 40).contentShape(Rectangle())
-            }.accessibilityLabel("分享音频")
-        }.background(IOSTheme.audio, in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityLabel((playing ? "暂停原声 " : "播放原声 ") + duration)
+            GeometryReader { proxy in
+                IOSTheme.track.overlay(alignment: .leading) {
+                    IOSTheme.status.frame(width: proxy.size.width * progress)
+                        .overlay(alignment: .trailing) {
+                            if playing {
+                                Circle().fill(IOSTheme.ink).frame(width: 7, height: 7).offset(x: 3.5)
+                            }
+                        }
+                }
+            }.frame(height: 2)
+            Text(playing ? "\(MemosTheme.time(item.duration * progress)) / \(duration)" : duration)
+                .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(IOSTheme.secondary)
+                .fixedSize().padding(.leading, 10)
+        }
+    }
+
+    private var toggle: some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { transcriptExpanded.toggle() }
+        } label: {
+            HStack(spacing: 4) {
+                if pending || busy {
+                    ProgressView().controlSize(.mini).tint(IOSTheme.status)
+                    Text("识别中").foregroundStyle(IOSTheme.secondary)
+                } else {
+                    Text(failed ? "识别失败" : transcriptExpanded ? "收起" : "展开")
+                        .foregroundStyle(failed ? IOSTheme.error : IOSTheme.action)
+                    Image(systemName: transcriptExpanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(failed ? IOSTheme.error : IOSTheme.secondary)
+                }
+            }.memosFont(12).fixedSize().frame(minWidth: 44, minHeight: 42).contentShape(Rectangle())
+        }.accessibilityHint(transcriptExpanded ? "收起转写详情" : "展开转写详情")
+    }
+
+    @ViewBuilder private var transcription: some View {
+        if pending {
+            Text("服务端正在后台转写与总结，稍后自动同步…").memosFont(13).foregroundStyle(IOSTheme.secondary)
+        } else if failed {
+            Text(item.errorMessage ?? "服务端转写暂不可用，原声已保存，可稍后刷新或重试。")
+                .memosFont(13).foregroundStyle(IOSTheme.error)
+        }
+        if let transcript {
+            Text(verbatim: transcript).memosFont(13.5).lineSpacing(5).textSelection(.enabled)
+                .foregroundStyle(pending || failed ? IOSTheme.status : IOSTheme.retry)
+        } else if !pending && !failed {
+            Text(item.transcriptionStatus == "COMPLETED" ? "未检测到有效语音内容" : "尚未转写语音内容")
+                .memosFont(13).foregroundStyle(IOSTheme.secondary)
+        }
+    }
+
+    private var toolbar: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) { actions; provider }
+            HStack(spacing: 10) { actions; provider }.labelStyle(.titleOnly)
+            VStack(alignment: .leading, spacing: 10) { actions; provider }.labelStyle(.titleOnly)
+        }.memosFont(12.5).foregroundStyle(IOSTheme.tagText)
+    }
+
+    @ViewBuilder private var actions: some View {
+        if let transcript {
+            Button("复制原文", systemImage: "doc.on.doc") {
+                UIPasteboard.general.string = transcript
+                phone.showToast("已复制转写原文")
+            }
+        }
+        if remote && (pending || failed) {
+            Button("刷新状态", systemImage: "arrow.clockwise") {
+                Task { await phone.refreshTranscription(item.id) }
+            }.disabled(busy)
+        }
+        if remote && !pending {
+            Button("重新识别", systemImage: "waveform") {
+                Task { await phone.retranscribe(item.id) }
+            }.disabled(busy)
+        }
+        if url != nil {
+            Button("分享音频", systemImage: "square.and.arrow.up", action: share)
+        }
+    }
+
+    @ViewBuilder private var provider: some View {
+        if let name = item.transcriptionProvider {
+            Text(name == "getnote" ? "Get笔记" : name == "paraformer-v2" ? "Paraformer" : name)
+                .memosFont(11.5).foregroundStyle(IOSTheme.secondary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
     }
 }

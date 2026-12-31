@@ -31,7 +31,11 @@ struct HomeView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await phone.refreshTranscriptions() }
-            .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                composer.overlay(alignment: .top) {
+                    NoticeToast().alignmentGuide(.top) { $0[.bottom] }
+                }
+            }
         }
         .background(IOSTheme.page.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
@@ -135,6 +139,28 @@ struct HomeView: View {
                     }.accessibilityAddTraits(on ? .isSelected : [])
                 }
             }.padding(.horizontal, 20)
+        }
+    }
+}
+
+struct NoticeToast: View {
+    @EnvironmentObject private var phone: PhoneConnectivityManager
+
+    var body: some View {
+        if let toast = phone.toast, !toast.message.isEmpty {
+            Text(toast.message).memosFont(12.5).foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .padding(.vertical, 7).padding(.horizontal, 14)
+                .background(IOSTheme.ink.opacity(0.9), in: Capsule())
+                .padding(.horizontal, 16).padding(.bottom, 12)
+                .allowsHitTesting(false)
+                .task(id: toast.id) {
+                    do {
+                        try await Task.sleep(for: .milliseconds(1800))
+                        if phone.toast?.id == toast.id { phone.toast = nil }
+                    } catch is CancellationError { return }
+                    catch { phone.failure = error.localizedDescription }
+                }
         }
     }
 }

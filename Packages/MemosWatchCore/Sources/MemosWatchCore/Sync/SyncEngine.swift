@@ -38,6 +38,7 @@ public actor SyncEngine {
                 format.dateFormat = "'\(source)_'yyyyMMdd_HHmmss'.m4a'"
                 let filename = format.string(from: item.recordedAt)
                 attachment = try await client.upload(audio, filename: filename)
+                item.attachmentName = attachment
                 if config.enableAITranscription && !config.preferServerAsyncTranscription {
                     if audio.count > Self.maxTranscriptionAudioBytes {
                         item.errorMessage = "音频超过 25 MiB 转写上限，已保留原声"
@@ -100,9 +101,37 @@ public actor SyncEngine {
         return item
     }
 
-    public func refreshRemoteTranscription(for id: UUID) async throws -> RecordingItem? {
+    public func refreshRemoteTranscription(for id: UUID, force: Bool = false) async throws -> RecordingItem? {
         guard let item = try await store.item(id) else { return nil }
-        return try await refresh(item)
+        return try await refresh(item, force: force)
+    }
+
+    public func retranscribeRemote(for id: UUID) async throws -> RecordingItem? {
+        guard let original = try await store.item(id), original.kind == .voice, original.status.completed else {
+            return nil
+        }
+        if let bound = original.targetServerURL, !bound.isEmpty, bound != config.serverURL { return nil }
+
+        var attachment = original.attachmentName
+        if attachment?.nonBlank == nil, let memo = original.memoName {
+            attachment = try await client.fetchMemo(name: memo).attachmentName
+        }
+        guard let name = attachment else { throw MemosError.invalidResponse }
+        let result = try await client.transcribeAttachment(name: name)
+        // 请求期间轮询可能已更新旧原文，按最新本地记录合并。
+        guard var item = try await store.item(id) else { return nil }
+        item.attachmentName = name
+        item.transcriptionStatus = result.status ?? "PENDING"
+        item.errorMessage = nil
+        if result.status == "COMPLETED" {
+            item.transcript = result.text?.nonBlank
+            item.summary = result.summary?.nonBlank
+            item.transcriptionProvider = result.provider?.nonBlank
+        } else if result.status == "FAILED" {
+            item.errorMessage = result.error?.nonBlank
+        }
+        try await store.update(item)
+        return item
     }
 
     public func refreshPendingTranscriptions() async throws -> [RecordingItem] {
@@ -120,24 +149,36 @@ public actor SyncEngine {
         return results
     }
 
-    private func refresh(_ original: RecordingItem) async throws -> RecordingItem? {
+    private func refresh(_ original: RecordingItem, force: Bool = false) async throws -> RecordingItem? {
         guard original.kind == .voice, original.status.completed,
               let name = original.memoName, !name.isEmpty,
-              original.transcriptionStatus == "PENDING" || (original.transcript == nil && original.summary == nil)
+              force || original.transcriptionStatus == "PENDING" || (original.transcript == nil && original.summary == nil)
         else { return nil }
         if let bound = original.targetServerURL, !bound.isEmpty, bound != config.serverURL { return nil }
 
         let snapshot = try await client.fetchMemo(name: name)
         var item = original
+        item.attachmentName = snapshot.attachmentName ?? original.attachmentName
         item.transcriptionStatus = snapshot.transcriptionStatus
-        item.transcriptionProvider = snapshot.transcriptionProvider?.nonBlank
-        item.transcript = snapshot.transcriptionText?.nonBlank
-        item.summary = snapshot.transcriptionSummary?.nonBlank ?? snapshot.content
+        let body = snapshot.content
             .split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
             .filter { $0.wholeMatch(of: /\s*#[^\s#]+(?:\s+#[^\s#]+)*\s*/) == nil }
             .joined(separator: "\n").nonBlank
+        let text = snapshot.transcriptionText?.nonBlank
+        // 旧版同步可能直接将逐字稿写入正文，不能再把它当作摘要。
+        let summary = snapshot.transcriptionSummary?.nonBlank
+            ?? (body == text || body == original.transcript ? nil : body)
+        if item.transcriptionStatus == "COMPLETED" {
+            item.transcript = text
+            item.summary = summary
+            item.transcriptionProvider = snapshot.transcriptionProvider?.nonBlank
+        } else {
+            item.transcript = original.transcript ?? text
+            item.summary = original.summary ?? summary
+            item.transcriptionProvider = original.transcriptionProvider ?? snapshot.transcriptionProvider?.nonBlank
+        }
         if item.transcriptionStatus == "FAILED" {
-            item.errorMessage = snapshot.transcriptionError?.nonBlank ?? "服务端识别失败"
+            item.errorMessage = snapshot.transcriptionError?.nonBlank
         } else if original.transcriptionStatus == "FAILED" || item.transcriptionStatus == "COMPLETED" {
             item.errorMessage = nil
         }

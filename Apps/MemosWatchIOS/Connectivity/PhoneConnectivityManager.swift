@@ -5,15 +5,22 @@ import WatchConnectivity
 
 @MainActor
 final class PhoneConnectivityManager: NSObject, ObservableObject, WCSessionDelegate {
+    struct TransientToast: Equatable {
+        let id = UUID()
+        let message: String
+    }
+
     @Published private(set) var config = AppConfig()
     @Published private(set) var items: [RecordingItem] = []
     @Published private(set) var paired = false
     @Published private(set) var installed = false
     @Published private(set) var reachable = false
     @Published var notice: String?
+    @Published var toast: TransientToast?
     @Published var failure: String?
     @Published private(set) var profile: InstanceProfile?
     @Published private(set) var receiving = Set<UUID>()
+    @Published private(set) var busyTranscriptionIDs = Set<UUID>()
     @Published private(set) var online = false
     @Published private(set) var connected = true
     let store = OutboxStore()
@@ -303,6 +310,47 @@ final class PhoneConnectivityManager: NSObject, ObservableObject, WCSessionDeleg
 
     var pendingTranscriptionIDs: [UUID] {
         items.filter { $0.transcriptionStatus == "PENDING" }.map(\.id)
+    }
+
+    func showToast(_ message: String) {
+        toast = TransientToast(message: message)
+    }
+
+    func refreshTranscription(_ id: UUID) async {
+        guard connected else { showToast("当前离线，无法刷新状态"); return }
+        guard busyTranscriptionIDs.insert(id).inserted else { return }
+        defer { busyTranscriptionIDs.remove(id) }
+        do {
+            let engine = try SyncEngine(store: store, config: config, client: client())
+            let result = try await engine.refreshRemoteTranscription(for: id, force: true)
+            items = try await store.list()
+            // 自动轮询并发写回时 CAS 会返回 nil，此时按最新本地状态反馈即可。
+            let resolved = result ?? items.first {
+                $0.id == id && $0.kind == .voice && $0.status.completed && $0.memoName != nil &&
+                    ($0.targetServerURL?.isEmpty != false || $0.targetServerURL == config.serverURL)
+            }
+            guard let resolved else { showToast("无法刷新，请检查记录和目标服务器"); return }
+            let message = switch resolved.transcriptionStatus {
+            case "COMPLETED": "已更新识别结果"
+            case "PENDING": "仍在识别中，请稍候"
+            case "FAILED": "识别失败，可重新识别"
+            default: "已刷新状态"
+            }
+            showToast(message)
+        } catch { failure = "刷新状态失败：" + error.localizedDescription }
+    }
+
+    func retranscribe(_ id: UUID) async {
+        guard connected else { showToast("当前离线，无法重新识别"); return }
+        guard busyTranscriptionIDs.insert(id).inserted else { return }
+        defer { busyTranscriptionIDs.remove(id) }
+        do {
+            let engine = try SyncEngine(store: store, config: config, client: client())
+            let result = try await engine.retranscribeRemote(for: id)
+            items = try await store.list()
+            guard let result else { showToast("无法重新识别，请检查记录和目标服务器"); return }
+            showToast(result.transcriptionStatus == "FAILED" ? "重新识别失败" : "已提交重新识别")
+        } catch { failure = "重新识别失败：" + error.localizedDescription }
     }
 
     func pollTranscriptions() async {

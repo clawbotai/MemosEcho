@@ -32,6 +32,7 @@ public struct RecordingItem: Codable, Identifiable, Sendable, Equatable {
     public var selectedTag: String?
     public var status: SyncStatus = .pending
     public var memoName: String?
+    public var attachmentName: String?
     public var transcript: String?
     public var summary: String?
     public var transcriptionStatus: String?
@@ -78,6 +79,7 @@ public struct RecordingItem: Codable, Identifiable, Sendable, Equatable {
         selectedTag = try values.decodeIfPresent(String.self, forKey: .selectedTag)
         status = try values.decode(SyncStatus.self, forKey: .status)
         memoName = try values.decodeIfPresent(String.self, forKey: .memoName)
+        attachmentName = try values.decodeIfPresent(String.self, forKey: .attachmentName)
         transcript = try values.decodeIfPresent(String.self, forKey: .transcript)
         summary = try values.decodeIfPresent(String.self, forKey: .summary)
         transcriptionStatus = try values.decodeIfPresent(String.self, forKey: .transcriptionStatus)

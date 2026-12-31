@@ -90,6 +90,8 @@ enum IOSTheme {
     static let tag = Color(hex: 0xF2F3F5), tagText = Color(hex: 0x5A626A)
     static let addBorder = Color(hex: 0xE3E3E3), track = Color(hex: 0xDEDEDE)
     static let audio = Color(hex: 0xF7F7F7), dot = Color(hex: 0x888888), wave = Color(hex: 0xAAAAAA)
+    static let audioDivider = Color(hex: 0xEAEAEA)
+    static let missingAudio = Color(hex: 0xE6E6E6), missingWave = Color(hex: 0x8F8F8F)
     static let green = Color(hex: 0x30CF79), pressed = Color(hex: 0x26B868), error = Color(hex: 0xB36767)
 }
 
