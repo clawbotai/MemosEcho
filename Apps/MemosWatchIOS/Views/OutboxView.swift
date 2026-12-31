@@ -5,7 +5,7 @@ import SwiftUI
 
 struct OutboxView: View {
     @EnvironmentObject private var phone: PhoneConnectivityManager
-    @EnvironmentObject private var player: PhoneAudioPlayer
+    let player: PhoneAudioPlayer
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var clearing = false
     @State private var cleanupIDs = Set<UUID>()
@@ -38,7 +38,7 @@ struct OutboxView: View {
                             Text("正在从 Apple Watch 接收录音")
                         }.memosFont(13).foregroundStyle(IOSTheme.secondary).memoCard()
                     }
-                    ForEach(pending + synced) { item in MemoCard(item: item, queue: true) }
+                    MemoCards(items: pending + synced, player: player, queue: true).equatable()
                     if phone.items.isEmpty && phone.receiving.isEmpty {
                         Text("暂无同步记录").memosFont(14).foregroundStyle(IOSTheme.secondary)
                     }
@@ -77,11 +77,34 @@ struct OutboxView: View {
     }
 }
 
-struct MemoCard: View {
-    @EnvironmentObject private var phone: PhoneConnectivityManager
-    @EnvironmentObject private var player: PhoneAudioPlayer
-    let item: RecordingItem
+// 外层还需要控制录音和批量清理，播放进度变化时不重建列表和删除回调。
+struct MemoCards: View, Equatable {
+    let items: [RecordingItem]
+    let player: PhoneAudioPlayer
     var queue = false
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.player === rhs.player && lhs.queue == rhs.queue && lhs.items == rhs.items
+    }
+
+    var body: some View {
+        ForEach(items) { item in
+            MemoCard(item: item, queue: queue, stopAudioIfPlaying: stopAudioIfPlaying)
+        }
+    }
+
+    private func stopAudioIfPlaying(_ id: UUID) {
+        guard player.current == id else { return }
+        do { try player.stop() } catch { player.failure = error.localizedDescription }
+    }
+}
+
+private struct MemoCard: View {
+    @EnvironmentObject private var phone: PhoneConnectivityManager
+    let item: RecordingItem
+    let queue: Bool
+    let stopAudioIfPlaying: (UUID) -> Void
+    @State private var hasAudio = false
     @State private var expanded = false
     @State private var deleting = false
     @State private var reviewing = false
@@ -95,7 +118,6 @@ struct MemoCard: View {
     }
     private var tags: [String] { item.tags ?? [item.selectedTag].compactMap { $0 } }
     private var audio: URL { phone.store.audioURL(item) }
-    private var hasAudio: Bool { item.kind == .voice && FileManager.default.fileExists(atPath: audio.path) }
     private var needsSettings: Bool {
         let reason = item.errorMessage ?? ""
         return ["令牌", "401", "403", "服务器与"].contains { reason.contains($0) }
@@ -120,7 +142,8 @@ struct MemoCard: View {
             }
             if !queue || ((completed || hasAudio) && expanded) {
                 if !queue, let body = content {
-                    memoText(body).memosFont(15).lineSpacing(6).textSelection(.enabled).tint(IOSTheme.ink)
+                    MemoText(text: body).equatable()
+                        .memosFont(15).lineSpacing(6).textSelection(.enabled).tint(IOSTheme.ink)
                 }
                 if item.kind == .voice {
                     AudioTranscriptCard(item: item, url: hasAudio ? audio : nil, share: shareAudio)
@@ -130,6 +153,12 @@ struct MemoCard: View {
             if item.status == .failed { failureRow }
         }
         .memoCard()
+        .task(id: item.status) {
+            guard item.kind == .voice else { return }
+            let path = audio.path
+            let exists = await Task.detached { FileManager.default.fileExists(atPath: path) }.value
+            if !Task.isCancelled { hasAudio = exists }
+        }
         .contextMenu { actions }
         .sheet(item: $export) { AudioShareSheet(export: $0) }
         .alert("服务端确认没有这条闪记？", isPresented: $reviewing) {
@@ -139,9 +168,7 @@ struct MemoCard: View {
         .confirmationDialog("删除这条本地闪记和原声？", isPresented: $deleting, titleVisibility: .visible) {
             Button("删除本地副本", role: .destructive) {
                 Task {
-                    if player.current == item.id {
-                        do { try player.stop() } catch { player.failure = error.localizedDescription }
-                    }
+                    stopAudioIfPlaying(item.id)
                     await phone.remove(item.id)
                 }
             }
@@ -236,8 +263,12 @@ struct MemoCard: View {
             Button("删除本地副本", role: .destructive) { deleting = true }
         }
     }
+}
 
-    private func memoText(_ text: String) -> Text {
+private struct MemoText: View, Equatable {
+    let text: String
+
+    var body: Text {
         do {
             return Text(try AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
         } catch { return Text(verbatim: text) }
@@ -246,10 +277,10 @@ struct MemoCard: View {
 
 private struct AudioTranscriptCard: View {
     @EnvironmentObject private var phone: PhoneConnectivityManager
-    @EnvironmentObject private var player: PhoneAudioPlayer
-    @EnvironmentObject private var recorder: PhoneAudioRecorder
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var transcriptExpanded = false
+    @State private var chunks: [String] = []
     let item: RecordingItem
     let url: URL?
     let share: () -> Void
@@ -271,7 +302,7 @@ private struct AudioTranscriptCard: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 if let url {
-                    playback(url)
+                    AudioPlaybackStrip(id: item.id, duration: item.duration, url: url)
                 } else {
                     Image(systemName: "waveform").font(.system(size: 12)).foregroundStyle(IOSTheme.missingWave)
                         .frame(width: 22, height: 22).background(IOSTheme.missingAudio, in: Circle())
@@ -297,42 +328,24 @@ private struct AudioTranscriptCard: View {
         .background(IOSTheme.audio, in: shape)
         .overlay(shape.strokeBorder(IOSTheme.divider, lineWidth: 0.5))
         .tint(IOSTheme.action)
-    }
-
-    private func playback(_ url: URL) -> some View {
-        let current = player.current == item.id
-        let playing = current && player.playing
-        let progress = current ? player.progress : 0
-        let duration = MemosTheme.time(item.duration)
-        return HStack(spacing: 0) {
-            Button {
-                do { try player.toggle(item.id, url: url) }
-                catch { player.failure = error.localizedDescription }
-            } label: {
-                Image(systemName: playing ? "pause.fill" : "play.fill").font(.system(size: 10))
-                    .foregroundStyle(.white).frame(width: 22, height: 22).background(IOSTheme.ink, in: Circle())
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }.disabled(recorder.state != .idle)
-                .accessibilityLabel((playing ? "暂停原声 " : "播放原声 ") + duration)
-            GeometryReader { proxy in
-                IOSTheme.track.overlay(alignment: .leading) {
-                    IOSTheme.status.frame(width: proxy.size.width * progress)
-                        .overlay(alignment: .trailing) {
-                            if playing {
-                                Circle().fill(IOSTheme.ink).frame(width: 7, height: 7).offset(x: 3.5)
-                            }
-                        }
-                }
-            }.frame(height: 2)
-            Text(playing ? "\(MemosTheme.time(item.duration * progress)) / \(duration)" : duration)
-                .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(IOSTheme.secondary)
-                .fixedSize().padding(.leading, 10)
+        .transaction { transaction in
+            if reduceMotion || chunks.count > 1 { transaction.animation = nil }
+        }
+        .onChange(of: item.transcript) {
+            chunks = transcriptExpanded ? RecordingItem.transcriptChunks(item.transcript ?? "") : []
         }
     }
 
     private var toggle: some View {
         Button {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { transcriptExpanded.toggle() }
+            if !transcriptExpanded, chunks.isEmpty, let transcript {
+                chunks = RecordingItem.transcriptChunks(transcript)
+            }
+            if reduceMotion || chunks.count > 1 {
+                transcriptExpanded.toggle()
+            } else {
+                withAnimation(.easeOut(duration: 0.16)) { transcriptExpanded.toggle() }
+            }
         } label: {
             HStack(spacing: 4) {
                 if pending || busy {
@@ -356,9 +369,13 @@ private struct AudioTranscriptCard: View {
             Text(item.errorMessage ?? "服务端转写暂不可用，原声已保存，可稍后刷新或重试。")
                 .memosFont(13).foregroundStyle(IOSTheme.error)
         }
-        if let transcript {
-            Text(verbatim: transcript).memosFont(13.5).lineSpacing(5).textSelection(.enabled)
-                .foregroundStyle(pending || failed ? IOSTheme.status : IOSTheme.retry)
+        if transcript != nil {
+            LazyVStack(alignment: .leading, spacing: 6) {
+                ForEach(chunks.indices, id: \.self) { [chunks] index in
+                    Text(verbatim: chunks[index]).memosFont(13.5).lineSpacing(5).textSelection(.enabled)
+                        .foregroundStyle(pending || failed ? IOSTheme.status : IOSTheme.retry)
+                }
+            }
         } else if !pending && !failed {
             Text(item.transcriptionStatus == "COMPLETED" ? "未检测到有效语音内容" : "尚未转写语音内容")
                 .memosFont(13).foregroundStyle(IOSTheme.secondary)
@@ -366,11 +383,34 @@ private struct AudioTranscriptCard: View {
     }
 
     private var toolbar: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 16) { actions; provider }
-            HStack(spacing: 10) { actions; provider }.labelStyle(.titleOnly)
-            VStack(alignment: .leading, spacing: 10) { actions; provider }.labelStyle(.titleOnly)
-        }.memosFont(12.5).foregroundStyle(IOSTheme.tagText)
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) { actions; provider }
+                    .labelStyle(.titleOnly).memosFont(12.5)
+            } else {
+                // 重新识别失败时可能同时保留旧原文、刷新、重试和分享四个操作。
+                let fourActions = failed && remote && transcript != nil && url != nil
+                HStack(spacing: 14) {
+                    actions
+                    if !fourActions { provider }
+                }
+                .labelStyle(TranscriptLabelStyle(showIcon: !fourActions && typeSize <= .large))
+                .memosFont(12.5)
+                .dynamicTypeSize(...(fourActions ? DynamicTypeSize.xLarge : .xxxLarge))
+                if fourActions { provider.dynamicTypeSize(...DynamicTypeSize.xLarge) }
+            }
+        }.foregroundStyle(IOSTheme.tagText)
+    }
+
+    private struct TranscriptLabelStyle: LabelStyle {
+        let showIcon: Bool
+
+        func makeBody(configuration: Configuration) -> some View {
+            HStack(spacing: 2) {
+                if showIcon { configuration.icon.imageScale(.small) }
+                configuration.title
+            }.fixedSize()
+        }
     }
 
     @ViewBuilder private var actions: some View {
@@ -401,5 +441,44 @@ private struct AudioTranscriptCard: View {
                 .memosFont(11.5).foregroundStyle(IOSTheme.secondary)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
+    }
+}
+
+private struct AudioPlaybackStrip: View {
+    @EnvironmentObject private var player: PhoneAudioPlayer
+    @EnvironmentObject private var recorder: PhoneAudioRecorder
+    let id: UUID
+    let duration: TimeInterval
+    let url: URL
+
+    var body: some View {
+        let current = player.current == id
+        let playing = current && player.playing
+        let progress = current ? player.progress : 0
+        let total = MemosTheme.time(duration)
+        return HStack(spacing: 0) {
+            Button {
+                do { try player.toggle(id, url: url) }
+                catch { player.failure = error.localizedDescription }
+            } label: {
+                Image(systemName: playing ? "pause.fill" : "play.fill").font(.system(size: 10))
+                    .foregroundStyle(.white).frame(width: 22, height: 22).background(IOSTheme.ink, in: Circle())
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }.disabled(recorder.state != .idle)
+                .accessibilityLabel((playing ? "暂停原声 " : "播放原声 ") + total)
+            GeometryReader { proxy in
+                IOSTheme.track.overlay(alignment: .leading) {
+                    IOSTheme.status.frame(width: proxy.size.width * progress)
+                        .overlay(alignment: .trailing) {
+                            if playing {
+                                Circle().fill(IOSTheme.ink).frame(width: 7, height: 7).offset(x: 3.5)
+                            }
+                        }
+                }
+            }.frame(height: 2)
+            Text(playing ? "\(MemosTheme.time(duration * progress)) / \(total)" : total)
+                .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(IOSTheme.secondary)
+                .fixedSize().padding(.leading, 10)
+        }.frame(height: 42)
     }
 }

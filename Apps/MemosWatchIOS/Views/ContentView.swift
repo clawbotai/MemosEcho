@@ -7,7 +7,7 @@ struct ContentView: View {
     @StateObject private var recorder = PhoneAudioRecorder()
 
     var body: some View {
-        NavigationStack { HomeView() }
+        NavigationStack { HomeView(player: player) }
             .environmentObject(player).environmentObject(recorder)
             .foregroundStyle(IOSTheme.ink).buttonStyle(.plain)
             .preferredColorScheme(.light)

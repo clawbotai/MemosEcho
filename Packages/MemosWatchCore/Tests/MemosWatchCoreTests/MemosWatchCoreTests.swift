@@ -715,6 +715,58 @@ final class MemosWatchCoreTests: XCTestCase, @unchecked Sendable {
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.audioURL(next).path))
     }
 
+    func testTranscriptChunksKeepShortParagraphAndExactLimit() {
+        let short = "  第一段。保留空格  "
+        let exact = String(repeating: "短。", count: 180)
+        XCTAssertEqual(RecordingItem.transcriptChunks(short), [short])
+        XCTAssertEqual(RecordingItem.transcriptChunks(exact), [exact])
+    }
+
+    func testTranscriptChunksPreserveNonblankParagraphs() {
+        let text = "\n 第一段 \r\n\t \n第二段\r第三段\n\n"
+        XCTAssertEqual(RecordingItem.transcriptChunks(text), [" 第一段 ", "第二段", "第三段"])
+        XCTAssertEqual(RecordingItem.transcriptChunks(""), [])
+        XCTAssertEqual(RecordingItem.transcriptChunks(" \t\n　\r\n"), [])
+    }
+
+    func testTranscriptChunksPreferSentenceEndAfterTarget() {
+        let first = String(repeating: "甲", count: 199) + "。" + String(repeating: "乙", count: 99) + "！"
+        let second = String(repeating: "丙", count: 100)
+        XCTAssertEqual(RecordingItem.transcriptChunks(first + second), [first, second])
+    }
+
+    func testTranscriptChunksIncludeSentenceEndsAtBothLimits() {
+        for mark in "。！？；.!?;" {
+            for length in [6, 8] {
+                let first = String(repeating: "字", count: length - 1) + String(mark)
+                let rest = "剩余内容"
+                XCTAssertEqual(RecordingItem.transcriptChunks(first + rest, targetLength: 6, maxLength: 8),
+                               [first, rest])
+            }
+        }
+    }
+
+    func testTranscriptChunksSearchBackOnlyToHalfTarget() {
+        XCTAssertEqual(RecordingItem.transcriptChunks("甲乙。丙丁戊己庚辛", targetLength: 6, maxLength: 8),
+                       ["甲乙。", "丙丁戊己庚辛"])
+        XCTAssertEqual(RecordingItem.transcriptChunks("甲。乙丙丁戊己庚辛", targetLength: 6, maxLength: 8),
+                       ["甲。乙丙丁戊己庚", "辛"])
+    }
+
+    func testTranscriptChunksSplitLongUnpunctuatedTextWithoutLoss() {
+        let text = String(repeating: "甲乙丙丁戊己庚辛壬癸", count: 440)
+        let chunks = RecordingItem.transcriptChunks(text)
+        XCTAssertEqual(chunks.map(\.count), Array(repeating: 360, count: 12) + [80])
+        XCTAssertEqual(chunks.joined(), text)
+    }
+
+    func testTranscriptChunksKeepGraphemeClustersAndSpaces() {
+        let text = "甲👨‍👩‍👧‍👦🇨🇳e\u{301} 👍🏽 乙"
+        let chunks = RecordingItem.transcriptChunks(text, targetLength: 2, maxLength: 3)
+        XCTAssertEqual(chunks, ["甲👨‍👩‍👧‍👦🇨🇳", "e\u{301} 👍🏽", " 乙"])
+        XCTAssertEqual(Array(chunks.joined().utf8), Array(text.utf8))
+    }
+
     func testTextSyncDeduplicatesTagsWithoutAttachments() async throws {
         let store = OutboxStore(directory: directory)
         let note = RecordingItem(textContent: "#工作 今天 #灵感，继续 #工作室", selectedTag: "#工作")

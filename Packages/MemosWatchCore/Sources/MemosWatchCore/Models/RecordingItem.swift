@@ -92,6 +92,33 @@ public struct RecordingItem: Codable, Identifiable, Sendable, Equatable {
         targetServerURL = try values.decodeIfPresent(String.self, forKey: .targetServerURL)
     }
 
+    /// 将转写文本按非空段落和句末标点切分为展示块（仅用于分段渲染，不保留原始换行符；复制请使用原始 `transcript`）。
+    public static func transcriptChunks(_ text: String, targetLength: Int = 280, maxLength: Int = 360) -> [String] {
+        precondition(targetLength > 0 && maxLength > 0)
+        let target = min(targetLength, maxLength)
+        let endings: Set<Character> = Set("。！？；.!?;")
+        var chunks: [String] = []
+        for paragraph in text.split(whereSeparator: \.isNewline) where !paragraph.allSatisfy(\.isWhitespace) {
+            var rest = paragraph
+            while let limit = rest.index(rest.startIndex, offsetBy: maxLength, limitedBy: rest.endIndex),
+                  limit != rest.endIndex {
+                // 目标之前保留最近的句末，目标之后遇到第一个句末就切分。
+                var cut = limit
+                for (offset, index) in rest[..<limit].indices.enumerated() {
+                    let length = offset + 1
+                    if length >= target / 2 && endings.contains(rest[index]) {
+                        cut = rest.index(after: index)
+                        if length >= target { break }
+                    }
+                }
+                chunks.append(String(rest[..<cut]))
+                rest = rest[cut...]
+            }
+            chunks.append(String(rest))
+        }
+        return chunks
+    }
+
     public static func inlineTags(in text: String) -> [String] {
         text.matches(of: /(?:^|\s)#([^\s#，。！？、：；,.!?;:]+)/).map { String($0.1) }
     }

@@ -4,7 +4,7 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject private var phone: PhoneConnectivityManager
     @EnvironmentObject private var recorder: PhoneAudioRecorder
-    @EnvironmentObject private var player: PhoneAudioPlayer
+    let player: PhoneAudioPlayer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft = ""
     @State private var voiceTags = [String]()
@@ -21,7 +21,7 @@ struct HomeView: View {
             navigation
             ScrollView {
                 LazyVStack(spacing: 10) {
-                    ForEach(phone.items) { item in MemoCard(item: item) }
+                    MemoCards(items: phone.items, player: player).equatable()
                 }.padding(.horizontal, 14).padding(.vertical, 10)
             }
             .overlay {
@@ -45,7 +45,7 @@ struct HomeView: View {
         HStack(spacing: 0) {
             Text("memos").font(.system(size: 22, weight: .semibold)).tracking(-0.75).foregroundStyle(.black)
             Spacer()
-            NavigationLink { OutboxView() } label: {
+            NavigationLink { OutboxView(player: player) } label: {
                 Image(systemName: "list.bullet.rectangle").frame(width: 44, height: 44).contentShape(Rectangle())
                     .overlay {
                         if !phone.receiving.isEmpty || phone.items.contains(where: { $0.status == .failed }) {
