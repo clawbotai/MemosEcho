@@ -142,11 +142,42 @@ final class MemosWatchCoreTests: XCTestCase, @unchecked Sendable {
         """
         var config = try JSONDecoder().decode(AppConfig.self, from: Data(json.utf8))
         XCTAssertTrue(config.preferServerAsyncTranscription)
+        XCTAssertEqual(config.kaneoURL, AppConfig.defaultKaneoURL)
+        XCTAssertTrue(config.keepKaneoAlive)
         XCTAssertEqual(config.serverURL, "https://old.invalid")
         XCTAssertEqual(config.defaultTag, "灵感")
         XCTAssertFalse(config.enableAITranscription)
         config.preferServerAsyncTranscription = false
         XCTAssertEqual(try JSONDecoder().decode(AppConfig.self, from: JSONEncoder().encode(config)), config)
+    }
+
+    func testKaneoURLValidation() {
+        let base = "https://todo.example.com"
+        XCTAssertEqual(AppConfig.validatedKaneoURL(base), base)
+        let board = base + "/workspace/project/board?view=all#today"
+        XCTAssertEqual(AppConfig.validatedKaneoURL(" \(board)\n"), board)
+        for invalid in ["", " \n ", "http://todo.example.com", "https:///board", "todo.example.com",
+                        "https://user@todo.example.com", "https://user:pass@todo.example.com"] {
+            XCTAssertNil(AppConfig.validatedKaneoURL(invalid), invalid)
+        }
+        XCTAssertNil(AppConfig.validatedKaneoURL(nil))
+    }
+
+    func testKaneoConfigRoundTrip() throws {
+        var config = AppConfig()
+        XCTAssertTrue(config.keepKaneoAlive)
+        config.kaneoURL = "https://todo.example.com/board"
+        config.keepKaneoAlive = false
+        XCTAssertEqual(try JSONDecoder().decode(AppConfig.self, from: JSONEncoder().encode(config)), config)
+    }
+
+    func testClearedKaneoURLIsExplicitNull() throws {
+        var config = AppConfig()
+        config.kaneoURL = nil
+        let data = try JSONEncoder().encode(config)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertTrue(json["kaneoURL"] is NSNull)
+        XCTAssertNil(try JSONDecoder().decode(AppConfig.self, from: data).kaneoURL)
     }
 
     func testProfile() async throws {

@@ -6,5 +6,6 @@
 MEMOSWATCH_BUNDLE_PREFIX = com.example.memoswatch
 MEMOSWATCH_DEVELOPMENT_TEAM =
 MEMOSWATCH_DEFAULT_SERVER_URL = https:/$()/memos.example.com
+MEMOSWATCH_DEFAULT_KANEO_URL =
 
 #include? "Local.xcconfig"

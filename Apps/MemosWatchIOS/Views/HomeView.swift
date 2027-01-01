@@ -1,17 +1,24 @@
 import MemosWatchCore
 import SwiftUI
 
+private enum HomeTab { case memos, kaneo }
+
 struct HomeView: View {
     @EnvironmentObject private var phone: PhoneConnectivityManager
     @EnvironmentObject private var recorder: PhoneAudioRecorder
     let player: PhoneAudioPlayer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var tab = HomeTab.memos
+    @State private var showingSettings = false
+    // 仅让看板和工具栏订阅网页进度，首页持有同一个控制器。
+    @State private var kaneo = KaneoWebController()
     @State private var draft = ""
     @State private var voiceTags = [String]()
     @State private var saving = false
     @State private var showingTags = false
     @FocusState private var editing: Bool
 
+    private var kaneoURL: String? { AppConfig.validatedKaneoURL(phone.config.kaneoURL) }
     private var selected: [String] { AppConfig.tags(RecordingItem.inlineTags(in: draft)) }
     private var expanded: Bool { recorder.state != .idle && recorder.state != .preparing }
     private var blank: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -19,47 +26,109 @@ struct HomeView: View {
     var body: some View {
         VStack(spacing: 0) {
             navigation
-            ScrollView {
-                LazyVStack(spacing: 10) {
-                    MemoCards(items: phone.items, player: player).equatable()
-                }.padding(.horizontal, 14).padding(.vertical, 10)
-            }
-            .overlay {
-                if phone.items.isEmpty {
-                    Text("还没有闪记").memosFont(14).foregroundStyle(IOSTheme.secondary)
-                }
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .refreshable { await phone.refreshTranscriptions() }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                composer.overlay(alignment: .top) {
-                    NoticeToast().alignmentGuide(.top) { $0[.bottom] }
+            ZStack {
+                memos.opacity(tab == .memos ? 1 : 0)
+                    .allowsHitTesting(tab == .memos).accessibilityHidden(tab != .memos)
+                if let kaneoURL, let url = URL(string: kaneoURL),
+                   tab == .kaneo || (phone.config.keepKaneoAlive && kaneo.hasCreatedWebView) {
+                    KaneoBoardView(kaneo: kaneo, baseURL: url)
+                        .opacity(tab == .kaneo ? 1 : 0)
+                        .allowsHitTesting(tab == .kaneo).accessibilityHidden(tab != .kaneo)
                 }
             }
         }
         .background(IOSTheme.page.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(isPresented: $showingSettings) { SettingsView() }
+        .onChange(of: kaneoURL, initial: true) { _, url in
+            if let url, tab == .kaneo {
+                kaneo.ensureLoaded(urlString: url)
+            } else if kaneo.hasCreatedWebView && url != kaneo.loadedBaseURL {
+                tab = .memos
+                kaneo.reset()
+            }
+        }
+        .onChange(of: phone.config.keepKaneoAlive, initial: true) { _, keep in
+            if !keep && tab == .memos && kaneo.hasCreatedWebView { kaneo.reset() }
+        }
+        .onChange(of: recorder.state, initial: true) { _, state in
+            if state != .idle && tab == .kaneo { showMemos() }
+        }
+    }
+
+    private var memos: some View {
+        ScrollView {
+            LazyVStack(spacing: 10) {
+                MemoCards(items: phone.items, player: player).equatable()
+            }.padding(.horizontal, 14).padding(.vertical, 10)
+        }
+        .overlay {
+            if phone.items.isEmpty {
+                Text("还没有闪记").memosFont(14).foregroundStyle(IOSTheme.secondary)
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .refreshable { await phone.refreshTranscriptions() }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            composer.overlay(alignment: .top) {
+                NoticeToast().alignmentGuide(.top) { $0[.bottom] }
+            }
+        }
+    }
+
+    private func showMemos() {
+        kaneo.webView?.endEditing(true)
+        tab = .memos
+        if !phone.config.keepKaneoAlive { kaneo.reset() }
     }
 
     private var navigation: some View {
         HStack(spacing: 0) {
-            Text("memos").font(.system(size: 22, weight: .semibold)).tracking(-0.75).foregroundStyle(.black)
-            Spacer()
-            NavigationLink { OutboxView(player: player) } label: {
-                Image(systemName: "list.bullet.rectangle").frame(width: 44, height: 44).contentShape(Rectangle())
-                    .overlay {
-                        if !phone.receiving.isEmpty || phone.items.contains(where: { $0.status == .failed }) {
-                            Circle().fill(IOSTheme.navigation).frame(width: 5, height: 5)
-                                .padding(1.5).background(IOSTheme.page, in: Circle()).offset(x: 11, y: -9)
-                        }
+            if let kaneoURL {
+                HStack(spacing: 18) {
+                    tabButton("Memos", .memos, action: showMemos)
+                    tabButton("Kaneo", .kaneo) {
+                        editing = false
+                        kaneo.ensureLoaded(urlString: kaneoURL)
+                        tab = .kaneo
                     }
-            }.accessibilityLabel("同步队列")
-            NavigationLink { SettingsView() } label: {
-                Image(systemName: "gearshape").frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("设置")
+                }
+            } else {
+                Text("memos").font(.system(size: 22, weight: .semibold)).tracking(-0.75).foregroundStyle(.black)
+            }
+            Spacer()
+            if tab == .kaneo, let kaneoURL, let url = URL(string: kaneoURL) {
+                KaneoActions(kaneo: kaneo, baseURL: url, showingSettings: $showingSettings)
+            } else {
+                memosActions
+            }
         }.font(.system(size: 20)).foregroundStyle(IOSTheme.navigation)
             .padding(.leading, 20).padding(.trailing, 8).frame(height: 50)
             .disabled(recorder.state != .idle || saving)
+    }
+
+    private func tabButton(_ title: String, _ target: HomeTab, action: @escaping () -> Void) -> some View {
+        let active = tab == target
+        return Button(action: action) {
+            Text(title).font(.system(size: active ? 22 : 19, weight: active ? .semibold : .regular))
+                .tracking(active ? -0.75 : 0).foregroundStyle(active ? .black : IOSTheme.secondary)
+                .frame(height: 44).contentShape(Rectangle())
+        }.accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    @ViewBuilder private var memosActions: some View {
+        NavigationLink { OutboxView(player: player) } label: {
+            Image(systemName: "list.bullet.rectangle").frame(width: 44, height: 44).contentShape(Rectangle())
+                .overlay {
+                    if !phone.receiving.isEmpty || phone.items.contains(where: { $0.status == .failed }) {
+                        Circle().fill(IOSTheme.navigation).frame(width: 5, height: 5)
+                            .padding(1.5).background(IOSTheme.page, in: Circle()).offset(x: 11, y: -9)
+                    }
+                }
+        }.accessibilityLabel("同步队列")
+        Button { showingSettings = true } label: {
+            Image(systemName: "gearshape").frame(width: 44, height: 44).contentShape(Rectangle())
+        }.accessibilityLabel("设置")
     }
 
     private var composer: some View {
@@ -140,6 +209,27 @@ struct HomeView: View {
                 }
             }.padding(.horizontal, 20)
         }
+    }
+}
+
+private struct KaneoActions: View {
+    @ObservedObject var kaneo: KaneoWebController
+    let baseURL: URL
+    @Binding var showingSettings: Bool
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button(action: kaneo.reload) {
+            Image(systemName: "arrow.clockwise").frame(width: 44, height: 44).contentShape(Rectangle())
+        }.accessibilityLabel("刷新")
+        Menu {
+            Button("后退", systemImage: "chevron.backward", action: kaneo.goBack).disabled(!kaneo.canGoBack)
+            Button("前进", systemImage: "chevron.forward", action: kaneo.goForward).disabled(!kaneo.canGoForward)
+            Button("在 Safari 中打开", systemImage: "safari") { openURL(kaneo.currentURL ?? baseURL) }
+            Button("设置", systemImage: "gearshape") { showingSettings = true }
+        } label: {
+            Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+        }.accessibilityLabel("更多")
     }
 }
 

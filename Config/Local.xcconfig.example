@@ -4,3 +4,6 @@
 MEMOSWATCH_BUNDLE_PREFIX = com.yourname.memoswatch
 MEMOSWATCH_DEVELOPMENT_TEAM = YOUR_APPLE_TEAM_ID
 MEMOSWATCH_DEFAULT_SERVER_URL = https:/$()/memos.example.com
+
+// Optional: prefill Kaneo H5 board URL (leave unset to hide the Kaneo tab by default)
+// MEMOSWATCH_DEFAULT_KANEO_URL = https:/$()/todo.example.com

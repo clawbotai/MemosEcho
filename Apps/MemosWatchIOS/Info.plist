@@ -22,6 +22,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>MemosDefaultServerURL</key>
 	<string>$(MEMOSWATCH_DEFAULT_SERVER_URL)</string>
+	<key>MemosDefaultKaneoURL</key>
+	<string>$(MEMOSWATCH_DEFAULT_KANEO_URL)</string>
 	<key>MemosKeychainService</key>
 	<string>$(MEMOSWATCH_BUNDLE_PREFIX).pat</string>
 	<key>NSMicrophoneUsageDescription</key>

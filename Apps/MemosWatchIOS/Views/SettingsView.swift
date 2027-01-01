@@ -3,6 +3,11 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var phone: PhoneConnectivityManager
+    @Environment(\.openURL) private var openURL
+    @FocusState private var editingKaneo: Bool
+    @State private var kaneoAddress = ""
+    @State private var kaneoError: String?
+    @State private var kaneoCleared = false
     @State private var server = ""
     @State private var token = ""
     @State private var tokenBoundServer = ""
@@ -25,6 +30,7 @@ struct SettingsView: View {
                 VStack(spacing: 20) {
                     overview
                     service
+                    board
                     preferences
                     if let notice = phone.notice {
                         Text(notice).memosFont(13).foregroundStyle(IOSTheme.secondary)
@@ -37,7 +43,12 @@ struct SettingsView: View {
             guard !loaded else { return }
             loaded = true
             server = phone.config.serverURL
+            kaneoAddress = phone.config.kaneoURL ?? ""
         }
+        .onChange(of: editingKaneo) { _, editing in
+            if !editing { saveKaneoAddress() }
+        }
+        .onDisappear { saveKaneoAddress() }
         .onChange(of: server) { _, _ in bindToken() }
         .alert("新增快捷标签", isPresented: $adding) {
             TextField("标签名", text: $newTag)
@@ -132,6 +143,58 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, alignment: .trailing).padding(.bottom, 10)
     }
 
+    private var board: some View {
+        let url = AppConfig.validatedKaneoURL(kaneoAddress).flatMap(URL.init(string:))
+        return section("看板集成（可选）") {
+            HStack {
+                Text("看板地址").fixedSize()
+                TextField("看板地址", text: $kaneoAddress,
+                          prompt: Text("https://todo.example.com").foregroundColor(IOSTheme.placeholder))
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .multilineTextAlignment(.trailing).memosFont(14).foregroundStyle(IOSTheme.secondary)
+                    .focused($editingKaneo).submitLabel(.done)
+                    .onSubmit { saveKaneoAddress() }
+                    .onChange(of: kaneoAddress) { _, value in
+                        kaneoError = nil
+                        if !value.isEmpty { kaneoCleared = false }
+                    }
+            }.frame(minHeight: 46)
+            if let kaneoError { errorText(kaneoError) }
+            Text(kaneoCleared ? "已隐藏主页「Kaneo」入口" : "留空则隐藏主页「Kaneo」入口")
+                .memosFont(12).foregroundStyle(IOSTheme.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 12)
+            preference("保留页面状态", \.keepKaneoAlive)
+            Text("切回 Memos 时保留看板页面，再次打开无需重新加载")
+                .memosFont(12).foregroundStyle(IOSTheme.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 12)
+            divider
+            Button {
+                editingKaneo = false
+                if let url { openURL(url) }
+            } label: {
+                HStack {
+                    Text("在 Safari 中打开")
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.system(size: 13)).foregroundStyle(IOSTheme.placeholder)
+                }.frame(minHeight: 46).contentShape(Rectangle())
+            }.disabled(url == nil)
+        }.toggleStyle(MemosSwitch()).tint(IOSTheme.ink).disabled(testing)
+    }
+
+    private func saveKaneoAddress() {
+        let trimmed = kaneoAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        let url = AppConfig.validatedKaneoURL(trimmed)
+        guard trimmed.isEmpty || url != nil else {
+            kaneoError = "请输入完整的 HTTPS 看板地址，或留空隐藏"
+            return
+        }
+        kaneoError = nil
+        kaneoAddress = trimmed
+        guard url != phone.config.kaneoURL else { return }
+        update { $0.kaneoURL = url }
+        kaneoCleared = url == nil && phone.config.kaneoURL == nil
+    }
+
     private var preferences: some View {
         section("偏好与标签") {
             Menu {
@@ -216,13 +279,14 @@ struct SettingsView: View {
         serverError = nil
         tokenError = nil
         guard normalized == tokenBoundServer else { bindToken(); return }
-        var next = phone.config
-        next.serverURL = normalized
+        let serverURL = normalized
         let cleanToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
         let keys = MemoryTokenStore()
         keys.saveToken(cleanToken)
         do {
-            let checked = try await MemosAPIClient(serverURL: next.serverURL, tokens: keys).profile()
+            let checked = try await MemosAPIClient(serverURL: serverURL, tokens: keys).profile()
+            var next = phone.config
+            next.serverURL = serverURL
             try phone.save(next, token: cleanToken, checked: checked)
             token = cleanToken
             savedToken = cleanToken
