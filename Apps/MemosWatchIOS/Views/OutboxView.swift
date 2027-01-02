@@ -101,11 +101,13 @@ struct MemoCards: View, Equatable {
 
 private struct MemoCard: View {
     @EnvironmentObject private var phone: PhoneConnectivityManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let item: RecordingItem
     let queue: Bool
     let stopAudioIfPlaying: (UUID) -> Void
     @State private var hasAudio = false
     @State private var expanded = false
+    @State private var bodyExpanded = false
     @State private var deleting = false
     @State private var reviewing = false
     @State private var export: AudioExport?
@@ -115,6 +117,10 @@ private struct MemoCard: View {
         let body = item.kind == .text ? item.textContent : item.summary ?? item.textContent
         guard let body, !body.allSatisfy(\.isWhitespace) else { return nil }
         return body
+    }
+    private var bodyCollapsible: Bool {
+        guard !queue, let body = content else { return false }
+        return RecordingItem.shouldCollapseBody(body)
     }
     private var tags: [String] { item.tags ?? [item.selectedTag].compactMap { $0 } }
     private var audio: URL { phone.store.audioURL(item) }
@@ -132,20 +138,9 @@ private struct MemoCard: View {
                     }.accessibilityHint(expanded ? "折叠" : "展开详情")
                 } else { summary }
             }
-            .overlay(alignment: .topTrailing) {
-                if !queue && (hasAudio || item.status != .uploading) {
-                    Menu { actions } label: {
-                        Image(systemName: "ellipsis").foregroundStyle(IOSTheme.placeholder)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.padding(.top, -13).padding(.trailing, -12).accessibilityLabel("更多")
-                }
-            }
             if !queue || ((completed || hasAudio) && expanded) {
                 if !queue, let body = content {
-                    CollapsibleMemoBody(text: body) {
-                        UIPasteboard.general.string = body
-                        phone.showToast("已复制正文")
-                    }
+                    CollapsibleMemoBody(text: body, collapsible: bodyCollapsible, expanded: $bodyExpanded)
                 }
                 if item.kind == .voice {
                     AudioTranscriptCard(item: item, url: hasAudio ? audio : nil, share: shareAudio)
@@ -160,6 +155,9 @@ private struct MemoCard: View {
             let path = audio.path
             let exists = await Task.detached { FileManager.default.fileExists(atPath: path) }.value
             if !Task.isCancelled { hasAudio = exists }
+        }
+        .onChange(of: bodyCollapsible) { _, canCollapse in
+            if !canCollapse && bodyExpanded { bodyExpanded = false }
         }
         .contextMenu { actions }
         .sheet(item: $export) { AudioShareSheet(export: $0) }
@@ -206,16 +204,56 @@ private struct MemoCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Text(timestamp).monospacedDigit()
-                if queue { Spacer(minLength: 0) }
                 if queue || !completed {
+                    if queue { Spacer(minLength: 0) }
                     Text(status).foregroundStyle(queue && !completed ? IOSTheme.status : IOSTheme.secondary)
                 }
+                if !queue {
+                    Spacer(minLength: 0)
+                    headerTrailingActions
+                }
             }.memosFont(13).foregroundStyle(IOSTheme.secondary)
-                .padding(.trailing, queue ? 0 : 32).frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
             if queue, !expanded || content != nil {
                 Text(content ?? item.transcript ?? "语音闪记 · \(MemosTheme.time(item.duration))")
                     .memosFont(15).lineSpacing(6).lineLimit(expanded ? nil : 2).multilineTextAlignment(.leading)
             }
+        }
+    }
+
+    @ViewBuilder private var headerTrailingActions: some View {
+        let showMenu = hasAudio || item.status != .uploading
+        if showMenu || bodyCollapsible {
+            HStack(spacing: 2) {
+                if showMenu {
+                    Menu { actions } label: {
+                        Image(systemName: "ellipsis").foregroundStyle(IOSTheme.placeholder)
+                            .frame(width: 34, height: 34).contentShape(Rectangle())
+                    }.accessibilityLabel("更多")
+                }
+                if bodyCollapsible {
+                    Button { toggleBodyExpanded() } label: {
+                        HStack(spacing: 3) {
+                            Text(bodyExpanded ? "收起" : "展开").foregroundStyle(IOSTheme.action)
+                            Image(systemName: bodyExpanded ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(IOSTheme.secondary)
+                        }.memosFont(12).fixedSize()
+                            .padding(.horizontal, 4).frame(minHeight: 34).contentShape(Rectangle())
+                    }.accessibilityHint(bodyExpanded ? "收起正文" : "展开完整正文")
+                }
+            }
+            .padding(.vertical, -8)
+            .padding(.trailing, bodyCollapsible ? -4 : -8)
+        }
+    }
+
+    private func toggleBodyExpanded() {
+        let longBody = (content?.count ?? 0) > 1200
+        if reduceMotion || longBody {
+            bodyExpanded.toggle()
+        } else {
+            withAnimation(.easeOut(duration: 0.16)) { bodyExpanded.toggle() }
         }
     }
 
@@ -255,6 +293,12 @@ private struct MemoCard: View {
     }
 
     @ViewBuilder private var actions: some View {
+        if let body = content {
+            Button("复制正文", systemImage: "doc.on.doc") {
+                UIPasteboard.general.string = body
+                phone.showToast("已复制正文")
+            }
+        }
         if hasAudio {
             Button("分享音频", systemImage: "square.and.arrow.up", action: shareAudio)
         }
@@ -270,21 +314,13 @@ private struct MemoCard: View {
 private struct CollapsibleMemoBody: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var collapsedHeight: CGFloat = 148
-    @State private var expanded = false
     @State private var blocks: [String] = []
     let text: String
-    let copy: () -> Void
-
-    private var collapsible: Bool { RecordingItem.shouldCollapseBody(text) }
+    let collapsible: Bool
+    @Binding var expanded: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if collapsible && expanded && text.count > 400 {
-                HStack {
-                    Spacer(minLength: 0)
-                    collapseToggle(title: "收起", hint: "收起正文")
-                }
-            }
             if !collapsible {
                 let inlineBlocks = RecordingItem.bodyBlocks(text)
                 VStack(alignment: .leading, spacing: 5) {
@@ -294,12 +330,30 @@ private struct CollapsibleMemoBody: View {
                 }
                 .textSelection(.enabled).tint(IOSTheme.ink)
             } else if expanded {
+                let displayBlocks = blocks.isEmpty ? RecordingItem.bodyBlocks(text) : blocks
                 LazyVStack(alignment: .leading, spacing: 6) {
-                    ForEach(blocks.indices, id: \.self) { [blocks] index in
-                        MemoMarkdownBlock(line: blocks[index]).equatable()
+                    ForEach(displayBlocks.indices, id: \.self) { [displayBlocks] index in
+                        MemoMarkdownBlock(line: displayBlocks[index]).equatable()
                     }
                 }
                 .textSelection(.enabled).tint(IOSTheme.ink)
+                HStack {
+                    Spacer(minLength: 0)
+                    Button {
+                        if reduceMotion || displayBlocks.count > 8 {
+                            expanded = false
+                        } else {
+                            withAnimation(.easeOut(duration: 0.16)) { expanded = false }
+                        }
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text("收起").foregroundStyle(IOSTheme.action)
+                            Image(systemName: "chevron.up")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(IOSTheme.secondary)
+                        }.memosFont(12).fixedSize().frame(minHeight: 30).contentShape(Rectangle())
+                    }.accessibilityHint("收起正文")
+                }
             } else {
                 let previewBlocks = Array(RecordingItem.bodyBlocks(RecordingItem.bodyPreview(text)).prefix(6))
                 VStack(alignment: .leading, spacing: 5) {
@@ -317,49 +371,18 @@ private struct CollapsibleMemoBody: View {
                         .allowsHitTesting(false)
                 }
             }
-            if collapsible {
-                HStack(spacing: 14) {
-                    collapseToggle(title: expanded ? "收起正文" : "展开全文",
-                                   hint: expanded ? "收起正文面板" : "展开完整正文")
-                    Spacer(minLength: 0)
-                    if expanded {
-                        Button { copy() } label: {
-                            HStack(spacing: 3) {
-                                Image(systemName: "doc.on.doc").imageScale(.small)
-                                Text("复制正文")
-                            }.memosFont(12).foregroundStyle(IOSTheme.tagText)
-                                .frame(minHeight: 32).contentShape(Rectangle())
-                        }
-                    }
-                }
-            }
         }
         .transaction { transaction in
             if reduceMotion || blocks.count > 8 { transaction.animation = nil }
         }
+        .onChange(of: expanded) { _, isExpanded in
+            if isExpanded && blocks.isEmpty {
+                blocks = RecordingItem.bodyBlocks(text)
+            }
+        }
         .onChange(of: text) {
             blocks = expanded ? RecordingItem.bodyBlocks(text) : []
         }
-    }
-
-    private func collapseToggle(title: String, hint: String) -> some View {
-        Button {
-            if !expanded && blocks.isEmpty {
-                blocks = RecordingItem.bodyBlocks(text)
-            }
-            if reduceMotion || blocks.count > 8 {
-                expanded.toggle()
-            } else {
-                withAnimation(.easeOut(duration: 0.16)) { expanded.toggle() }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Text(title).foregroundStyle(IOSTheme.action)
-                Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(IOSTheme.secondary)
-            }.memosFont(12.5).fixedSize().frame(minHeight: 32).contentShape(Rectangle())
-        }.accessibilityHint(hint)
     }
 }
 
