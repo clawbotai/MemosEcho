@@ -980,4 +980,32 @@ final class MemosWatchCoreTests: XCTestCase, @unchecked Sendable {
         let audio = try await store.audio(phone)
         XCTAssertEqual(audio, bytes)
     }
+
+    func testCollapsibleBodyHelpers() {
+        XCTAssertFalse(RecordingItem.shouldCollapseBody(""))
+        XCTAssertFalse(RecordingItem.shouldCollapseBody("简短闪记\n第二行"))
+        XCTAssertTrue(RecordingItem.shouldCollapseBody(String(repeating: "字", count: 181)))
+        XCTAssertTrue(RecordingItem.shouldCollapseBody("1\n2\n3\n4\n5\n6\n7"))
+
+        let summary = """
+        ### 📑 智能总结
+
+        #### 录音信息
+        - **时长**：约 21 分钟
+        - **参与人数**：约 1 人
+        - **内容类型**：个人反思
+
+        #### 录音总结
+        \(String(repeating: "这是很长的智能总结正文。", count: 60))
+        """
+        XCTAssertTrue(RecordingItem.shouldCollapseBody(summary))
+        let preview = RecordingItem.bodyPreview(summary)
+        XCTAssertFalse(preview.isEmpty)
+        XCTAssertLessThanOrEqual(preview.count, 360)
+
+        let blocks = RecordingItem.bodyBlocks(summary)
+        XCTAssertEqual(blocks.first, "### 📑 智能总结")
+        XCTAssertTrue(blocks.allSatisfy { !$0.isEmpty && $0.count <= 480 })
+        XCTAssertGreaterThan(blocks.count, 5)
+    }
 }

@@ -142,8 +142,10 @@ private struct MemoCard: View {
             }
             if !queue || ((completed || hasAudio) && expanded) {
                 if !queue, let body = content {
-                    MemoText(text: body).equatable()
-                        .memosFont(15).lineSpacing(6).textSelection(.enabled).tint(IOSTheme.ink)
+                    CollapsibleMemoBody(text: body) {
+                        UIPasteboard.general.string = body
+                        phone.showToast("已复制正文")
+                    }
                 }
                 if item.kind == .voice {
                     AudioTranscriptCard(item: item, url: hasAudio ? audio : nil, share: shareAudio)
@@ -262,6 +264,143 @@ private struct MemoCard: View {
         if item.status != .uploading {
             Button("删除本地副本", role: .destructive) { deleting = true }
         }
+    }
+}
+
+private struct CollapsibleMemoBody: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .body) private var collapsedHeight: CGFloat = 148
+    @State private var expanded = false
+    @State private var blocks: [String] = []
+    let text: String
+    let copy: () -> Void
+
+    private var collapsible: Bool { RecordingItem.shouldCollapseBody(text) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if collapsible && expanded && text.count > 400 {
+                HStack {
+                    Spacer(minLength: 0)
+                    collapseToggle(title: "收起", hint: "收起正文")
+                }
+            }
+            if !collapsible {
+                let inlineBlocks = RecordingItem.bodyBlocks(text)
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(inlineBlocks.indices, id: \.self) { index in
+                        MemoMarkdownBlock(line: inlineBlocks[index]).equatable()
+                    }
+                }
+                .textSelection(.enabled).tint(IOSTheme.ink)
+            } else if expanded {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    ForEach(blocks.indices, id: \.self) { [blocks] index in
+                        MemoMarkdownBlock(line: blocks[index]).equatable()
+                    }
+                }
+                .textSelection(.enabled).tint(IOSTheme.ink)
+            } else {
+                let previewBlocks = Array(RecordingItem.bodyBlocks(RecordingItem.bodyPreview(text)).prefix(6))
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(previewBlocks.indices, id: \.self) { index in
+                        MemoMarkdownBlock(line: previewBlocks[index]).equatable()
+                    }
+                }
+                .lineLimit(6)
+                .frame(maxWidth: .infinity, maxHeight: collapsedHeight, alignment: .topLeading)
+                .clipped()
+                .overlay(alignment: .bottom) {
+                    LinearGradient(colors: [.white.opacity(0), .white.opacity(0.95)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: 24)
+                        .allowsHitTesting(false)
+                }
+            }
+            if collapsible {
+                HStack(spacing: 14) {
+                    collapseToggle(title: expanded ? "收起正文" : "展开全文",
+                                   hint: expanded ? "收起正文面板" : "展开完整正文")
+                    Spacer(minLength: 0)
+                    if expanded {
+                        Button { copy() } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "doc.on.doc").imageScale(.small)
+                                Text("复制正文")
+                            }.memosFont(12).foregroundStyle(IOSTheme.tagText)
+                                .frame(minHeight: 32).contentShape(Rectangle())
+                        }
+                    }
+                }
+            }
+        }
+        .transaction { transaction in
+            if reduceMotion || blocks.count > 8 { transaction.animation = nil }
+        }
+        .onChange(of: text) {
+            blocks = expanded ? RecordingItem.bodyBlocks(text) : []
+        }
+    }
+
+    private func collapseToggle(title: String, hint: String) -> some View {
+        Button {
+            if !expanded && blocks.isEmpty {
+                blocks = RecordingItem.bodyBlocks(text)
+            }
+            if reduceMotion || blocks.count > 8 {
+                expanded.toggle()
+            } else {
+                withAnimation(.easeOut(duration: 0.16)) { expanded.toggle() }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(title).foregroundStyle(IOSTheme.action)
+                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(IOSTheme.secondary)
+            }.memosFont(12.5).fixedSize().frame(minHeight: 32).contentShape(Rectangle())
+        }.accessibilityHint(hint)
+    }
+}
+
+private struct MemoMarkdownBlock: View, Equatable {
+    let line: String
+
+    var body: some View {
+        if let heading = strippedHeading(line) {
+            MemoText(text: heading.text).equatable()
+                .memosFont(heading.level <= 3 ? 15.5 : 14.5, .semibold)
+                .lineSpacing(5)
+                .foregroundStyle(IOSTheme.ink)
+                .padding(.top, heading.level <= 3 ? 4 : 2)
+        } else if let bullet = strippedBullet(line) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("•").memosFont(15).foregroundStyle(IOSTheme.secondary)
+                MemoText(text: bullet).equatable()
+                    .memosFont(15).lineSpacing(6).foregroundStyle(IOSTheme.ink)
+            }
+        } else {
+            MemoText(text: line).equatable()
+                .memosFont(15).lineSpacing(6).foregroundStyle(IOSTheme.ink)
+        }
+    }
+
+    private func strippedHeading(_ raw: String) -> (level: Int, text: String)? {
+        var hashes = 0
+        var idx = raw.startIndex
+        while idx < raw.endIndex, raw[idx] == "#", hashes < 6 {
+            hashes += 1
+            idx = raw.index(after: idx)
+        }
+        guard hashes > 0, idx < raw.endIndex, raw[idx] == " " else { return nil }
+        let rest = raw[raw.index(after: idx)...].trimmingCharacters(in: .whitespaces)
+        return rest.isEmpty ? nil : (hashes, rest)
+    }
+
+    private func strippedBullet(_ raw: String) -> String? {
+        guard raw.hasPrefix("- ") || raw.hasPrefix("* ") else { return nil }
+        let rest = raw.dropFirst(2).trimmingCharacters(in: .whitespaces)
+        return rest.isEmpty ? nil : rest
     }
 }
 

@@ -92,6 +92,57 @@ public struct RecordingItem: Codable, Identifiable, Sendable, Equatable {
         targetServerURL = try values.decodeIfPresent(String.self, forKey: .targetServerURL)
     }
 
+    /// 判断正文（如语音智能总结或长文本闪记）是否需要默认收起。
+    public static func shouldCollapseBody(_ text: String, maxCharacters: Int = 180, maxLines: Int = 6) -> Bool {
+        precondition(maxCharacters > 0 && maxLines > 0)
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        if trimmed.count > maxCharacters { return true }
+        var lines = 1
+        for char in trimmed where char.isNewline {
+            lines += 1
+            if lines > maxLines { return true }
+        }
+        return false
+    }
+
+    /// 生成收起状态下的有界预览文本，避免列表滚动时对数千字正文做全量 Markdown 解析。
+    public static func bodyPreview(_ text: String, maxCharacters: Int = 360, maxLines: Int = 8) -> String {
+        precondition(maxCharacters > 0 && maxLines > 0)
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        var lines = 1
+        var count = 0
+        var end = trimmed.startIndex
+        while end < trimmed.endIndex {
+            let char = trimmed[end]
+            if char.isNewline {
+                lines += 1
+                if lines > maxLines { break }
+            }
+            count += 1
+            if count > maxCharacters { break }
+            end = trimmed.index(after: end)
+        }
+        return String(trimmed[..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 将长正文按非空行拆分为可懒渲染的段落块；超长单段自动复用分片避免主线程卡顿。
+    public static func bodyBlocks(_ text: String, maxBlockLength: Int = 480) -> [String] {
+        precondition(maxBlockLength > 0)
+        var blocks: [String] = []
+        for rawLine in text.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty else { continue }
+            if line.count > maxBlockLength {
+                blocks.append(contentsOf: transcriptChunks(line, targetLength: maxBlockLength - 80, maxLength: maxBlockLength))
+            } else {
+                blocks.append(line)
+            }
+        }
+        return blocks
+    }
+
     /// 将转写文本按非空段落和句末标点切分为展示块（仅用于分段渲染，不保留原始换行符；复制请使用原始 `transcript`）。
     public static func transcriptChunks(_ text: String, targetLength: Int = 280, maxLength: Int = 360) -> [String] {
         precondition(targetLength > 0 && maxLength > 0)
